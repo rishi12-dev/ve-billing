@@ -2,17 +2,19 @@
 {% set doc = document if document is defined and document else None %}
 {% set line = item if item is defined and item else None %}
 {% set lines = doc.items if doc and doc.items else [line] %}
+{% set current_bill_type = doc.bill_type if doc and kind == 'Invoice' else bill_type|default('gst') %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1 class="h3 fw-bold mb-1">{{ 'Edit' if mode == 'edit' else 'Create' }} {{ kind }}</h1>
-    <p class="text-muted small mb-0">{{ kind }} details and itemized pricing</p>
+    <p class="text-muted small mb-0">{{ 'Labour bill with no GST' if current_bill_type == 'labour' else kind ~ ' details and itemized pricing' }}</p>
   </div>
   <a href="{{ url_for('main.invoices' if kind == 'Invoice' else 'main.quotations') }}" class="btn btn-sm btn-outline-secondary">← Back to List</a>
 </div>
 
-<form id="documentForm" method="post" class="needs-validation">
+<form id="documentForm" method="post" class="needs-validation" data-bill-type="{{ current_bill_type }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if kind == 'Invoice' %}<input type="hidden" name="bill_type" value="{{ current_bill_type }}">{% endif %}
 
   <div class="row g-3 mb-4">
     <!-- Left Column: Document & Customer Info -->
@@ -78,14 +80,14 @@
           <input class="form-control customer-picker fw-semibold" name="customer_name" list="saved_customers" placeholder="🔍 Search or type customer name..." value="{{ doc.customer.customer_name if doc else '' }}" required autocomplete="off">
           <datalist id="saved_customers">
             {% for c in customers %}
-            <option value="{{ c.customer_name }}" data-id="{{ c.id }}" data-company="{{ c.company_name }}" data-ship="{{ c.ship_name }}" data-gstin="{{ c.gstin }}" data-phone="{{ c.phone }}" data-email="{{ c.email }}" data-address="{{ c.address }}"></option>
+            <option value="{{ c.customer_name }}" data-id="{{ c.id }}" data-company="{{ c.company_name }}" data-ship="{{ c.ship_name }}" data-gstin="{{ c.gstin }}" data-phone="{{ c.phone }}" data-email="{{ c.email }}" data-contact-person="{{ c.contact_person }}" data-address="{{ c.address }}"></option>
             {% endfor %}
           </datalist>
         </div>
 
         <div class="row g-2 mb-2">
           <div class="col-6">
-            <label class="form-label small">Company Name</label>
+            <label class="form-label small">Company / Firm Name</label>
             <input class="form-control form-control-sm" name="customer_company" id="customer_company" value="{{ doc.customer.company_name if doc else '' }}" placeholder="Auto-filled">
           </div>
           <div class="col-6">
@@ -102,6 +104,17 @@
           <div class="col-6">
             <label class="form-label small">Phone</label>
             <input class="form-control form-control-sm" name="customer_phone" id="customer_phone" value="{{ doc.customer.phone if doc else '' }}" placeholder="Mobile No.">
+          </div>
+        </div>
+
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small">Email</label>
+            <input class="form-control form-control-sm" type="email" name="customer_email" id="customer_email" value="{{ doc.customer.email if doc else '' }}" placeholder="Company email">
+          </div>
+          <div class="col-6">
+            <label class="form-label small">Contact Person</label>
+            <input class="form-control form-control-sm" name="customer_contact_person" id="customer_contact_person" value="{{ doc.customer.contact_person if doc else '' }}" placeholder="Optional">
           </div>
         </div>
 
@@ -169,6 +182,7 @@
           </div>
 
           <!-- GST Rate -->
+          {% if current_bill_type != 'labour' %}
           <div class="col-6 col-md-3">
             <label class="form-label small fw-semibold">GST %</label>
             <select class="form-select form-select-sm item-gst item-calc-trigger" name="gst_rate[]">
@@ -177,10 +191,11 @@
               {% endfor %}
             </select>
           </div>
+          {% endif %}
 
           <!-- Line Total Preview -->
           <div class="col-6 col-md-3 text-end d-flex flex-column justify-content-end">
-            <small class="text-muted d-block" style="font-size: 11px;">Item Total (Incl. GST)</small>
+            <small class="text-muted d-block" style="font-size: 11px;">Item Total {{ '(no GST)' if current_bill_type == 'labour' else '(Incl. GST)' }}</small>
             <strong class="item-line-total text-primary" style="font-size: 16px;">₹0.00</strong>
           </div>
         </div>
@@ -221,8 +236,8 @@
           </div>
           
           <div class="d-flex justify-content-between py-2 border-bottom">
-            <span class="text-muted">Total GST:</span>
-            <strong id="liveGST">₹0.00</strong>
+            {% if current_bill_type != 'labour' %}<span class="text-muted">Total GST:</span>
+            <strong id="liveGST">₹0.00</strong>{% endif %}
           </div>
 
           <div class="d-flex justify-content-between py-3">

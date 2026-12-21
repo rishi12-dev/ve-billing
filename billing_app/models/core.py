@@ -109,6 +109,8 @@ class Invoice(TimestampMixin, db.Model):
     notes = db.Column(db.Text, default="")
     terms = db.Column(db.Text, default="")
     payment_status = db.Column(db.String(40), default="Pending", nullable=False)
+    bill_type = db.Column(db.String(20), default="gst", nullable=False)
+    deleted_at = db.Column(db.DateTime)
     taxable_amount = db.Column(db.Numeric(12, 2), default=0)
     total_discount = db.Column(db.Numeric(12, 2), default=0)
     total_gst = db.Column(db.Numeric(12, 2), default=0)

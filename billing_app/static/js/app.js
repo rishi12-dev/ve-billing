@@ -396,6 +396,7 @@ function updateChartTheme() {
 // ==========================================================================
 function calculateLiveTotals() {
   const rows = document.querySelectorAll(".item-card-row, .item-row");
+  const isLabourBill = document.getElementById("documentForm")?.dataset.billType === "labour";
   let totalTaxable = 0;
   let totalGST = 0;
 
@@ -403,7 +404,7 @@ function calculateLiveTotals() {
     const qty = parseFloat(row.querySelector(".item-qty, input[name='quantity[]']")?.value) || 0;
     const rate = parseFloat(row.querySelector(".item-rate, input[name='rate[]']")?.value) || 0;
     const disc = parseFloat(row.querySelector(".item-disc, input[name='discount[]']")?.value) || 0;
-    const gstRate = parseFloat(row.querySelector(".item-gst, select[name='gst_rate[]']")?.value) || 0;
+    const gstRate = isLabourBill ? 0 : (parseFloat(row.querySelector(".item-gst, select[name='gst_rate[]']")?.value) || 0);
 
     const base = Math.max(0, (qty * rate) - disc);
     const gst = base * (gstRate / 100);
@@ -442,6 +443,7 @@ document.addEventListener("DOMContentLoaded", () => {
       gstin: document.getElementById("customer_gstin"),
       phone: document.getElementById("customer_phone"),
       email: document.getElementById("customer_email"),
+      contactPerson: document.getElementById("customer_contact_person"),
       address: document.getElementById("customer_address")
     };
 
@@ -457,6 +459,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (fields.gstin) fields.gstin.value = selected.dataset.gstin || "";
       if (fields.phone) fields.phone.value = selected.dataset.phone || "";
       if (fields.email) fields.email.value = selected.dataset.email || "";
+      if (fields.contactPerson) fields.contactPerson.value = selected.dataset.contactPerson || "";
       if (fields.address) fields.address.value = selected.dataset.address || "";
     });
   }

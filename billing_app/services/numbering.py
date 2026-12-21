@@ -5,7 +5,8 @@ from models.core import Invoice, InvoiceNumberHistory, InvoiceNumberSetting
 
 
 def generate_invoice_number():
-    setting = InvoiceNumberSetting.query.first()
+    # Serialize number reservations across devices/workers sharing PostgreSQL.
+    setting = InvoiceNumberSetting.query.with_for_update().first()
     if not setting:
         setting = InvoiceNumberSetting(prefix="INV/", next_number=1, padding=3)
         db.session.add(setting)

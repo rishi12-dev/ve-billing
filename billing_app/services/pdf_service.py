@@ -1,6 +1,7 @@
 from decimal import Decimal
 from datetime import datetime
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -58,7 +59,8 @@ def generate_document_pdf(kind, document, output_dir):
         bottomMargin=8 * mm,
     )
     styles = _styles()
-    title = "TAX INVOICE" if kind == "Invoice" else "QUOTATION"
+    is_labour_bill = kind == "Invoice" and getattr(document, "bill_type", "gst") == "labour"
+    title = "LABOUR BILL" if is_labour_bill else "TAX INVOICE" if kind == "Invoice" else "QUOTATION"
     story = [
         _header(styles),
         Spacer(1, 5),
@@ -151,32 +153,37 @@ def _party_block(kind, document, styles):
     customer = document.customer
     date_value = getattr(document, "invoice_date", None) or getattr(document, "date", "")
     doc_number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "")
-    left = [
-        Paragraph("<b>Bill To :</b>", styles["CellBold"]),
-        Paragraph(f"<b>{customer.customer_name}</b>", styles["Cell"]),
-        Paragraph(f"<b>{customer.company_name or customer.ship_name or ''}</b>", styles["Cell"]),
-        Paragraph(_address(customer), styles["Cell"]),
-    ]
+    company_name = (customer.company_name or "").strip()
+    left = [Paragraph("<b>Bill To</b>", styles["CellBold"])]
+    if company_name:
+        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["CellBold"]))
+        if customer.customer_name and customer.customer_name.strip().lower() != company_name.lower():
+            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["Cell"]))
+    else:
+        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["CellBold"]))
+    address = _address(customer)
+    if address:
+        left.append(Paragraph(address, styles["Cell"]))
     if customer.gstin:
-        left.append(Paragraph(f"GSTIN: {customer.gstin}", styles["Cell"]))
+        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["Cell"]))
+    if customer.contact_person:
+        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["Cell"]))
     if customer.phone:
-        left.append(Paragraph(f"Phone: {customer.phone}", styles["Cell"]))
+        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["Cell"]))
+    if customer.email:
+        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["Cell"]))
     if getattr(document, "subject", ""):
-        left.append(Paragraph(f"<b>Subject:</b> {document.subject}", styles["Cell"]))
+        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["Cell"]))
     label = "Invoice No." if kind == "Invoice" else "Quotation No."
     right_rows = [
-        [label, ":", doc_number],
-        ["Reference No.", ":", getattr(document, "reference_number", "") or "-"],
+        [label, ":", _safe(doc_number)],
+        ["Reference No.", ":", _safe(getattr(document, "reference_number", "") or "-")],
         ["Date", ":", date_value.strftime("%d-%m-%Y") if hasattr(date_value, "strftime") else date_value],
-        ["Place of Supply", ":", customer.state or "Tamil Nadu"],
-        ["Reverse Charge", ":", "No"],
-        ["Payment Terms", ":", "As per your terms"],
-        ["Dispatch Mode", ":", "By Hand / Transport"],
-        ["Vehicle No.", ":", "-"],
+        ["Place of Supply", ":", _safe(customer.state or "Tamil Nadu")],
     ]
-    right = Table(right_rows, colWidths=[31 * mm, 4 * mm, 45 * mm])
+    right = Table(right_rows, colWidths=[29 * mm, 3 * mm, 45 * mm])
     right.setStyle(TableStyle([("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("LEADING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
-    table = Table([[left, right]], colWidths=[109 * mm, 81 * mm])
+    table = Table([[left, right]], colWidths=[105 * mm, 85 * mm])
     table.setStyle(
         TableStyle(
             [
@@ -191,58 +198,84 @@ def _party_block(kind, document, styles):
 
 
 def _items_table(document, styles):
-    rows = [[
-        Paragraph("<b>S.No.</b>", styles["CellBold"]),
-        Paragraph("<b>Description of Goods</b>", styles["CellBold"]),
-        Paragraph("<b>HSN Code</b>", styles["CellBold"]),
-        Paragraph("<b>Qty.</b>", styles["CellBold"]),
-        Paragraph("<b>Unit</b>", styles["CellBold"]),
-        Paragraph("<b>Rate</b>", styles["CellBold"]),
-        Paragraph("<b>Amount</b>", styles["CellBold"]),
-    ]]
+    items = list(document.items)
+    is_labour_bill = getattr(document, "bill_type", "gst") == "labour"
+    has_hsn = any(getattr(item, "hsn_code", "").strip() for item in items)
+    has_unit = any((getattr(item, "unit", "Nos") or "Nos").strip().lower() != "nos" for item in items)
+    has_discount = any(Decimal(str(getattr(item, "discount", 0) or 0)) != 0 for item in items)
+    columns = [("serial", "S.No."), ("description", "Description")]
+    if has_hsn:
+        columns.append(("hsn", "HSN/SAC"))
+    columns.append(("quantity", "Qty."))
+    if has_unit:
+        columns.append(("unit", "Unit"))
+    columns.append(("rate", "Rate"))
+    if has_discount:
+        columns.append(("discount", "Discount"))
+    columns.append(("amount", "Line Total"))
+    rows = [[Paragraph(f"<b>{heading}</b>", styles["CellBold"]) for _, heading in columns]]
     subtotal = Decimal("0.00")
-    for index, item in enumerate(document.items, start=1):
-        amount = Decimal(str(item.quantity or 0)) * Decimal(str(item.rate or 0))
-        subtotal += amount
-        rows.append([
-            str(index),
-            Paragraph(item.description, styles["Cell"]),
-            getattr(item, "hsn_code", "") or "-",
-            _number(item.quantity),
-            getattr(item, "unit", "Nos") or "Nos",
-            pdf_money(item.rate),
-            pdf_money(amount),
-        ])
-    while len(rows) < 9:
-        rows.append(["", "", "", "", "", "", ""])
-    rows.extend(_tax_rows(document, subtotal))
-    table = Table(rows, colWidths=[13 * mm, 64 * mm, 24 * mm, 18 * mm, 19 * mm, 27 * mm, 25 * mm])
-    table.setStyle(
-        TableStyle(
-            [
-                ("GRID", (0, 0), (-1, -1), 0.55, GRID),
-                ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("ALIGN", (0, 0), (0, -1), "CENTER"),
-                ("ALIGN", (2, 1), (-1, -1), "CENTER"),
-                ("ALIGN", (5, 1), (-1, -1), "RIGHT"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                ("PADDING", (0, 0), (-1, -1), 5),
-                ("SPAN", (0, -4), (4, -4)),
-                ("SPAN", (0, -3), (4, -3)),
-                ("SPAN", (0, -2), (4, -2)),
-                ("SPAN", (0, -1), (4, -1)),
-                ("BACKGROUND", (5, -1), (-1, -1), LIGHT),
-                ("FONTNAME", (5, -4), (-1, -1), "Helvetica-Bold"),
-                ("FONTSIZE", (5, -1), (-1, -1), 10),
-            ]
-        )
-    )
+    for index, item in enumerate(items, start=1):
+        taxable = Decimal(str(item.taxable_amount or 0))
+        if not taxable:
+            taxable = max(Decimal("0.00"), Decimal(str(item.quantity or 0)) * Decimal(str(item.rate or 0)) - Decimal(str(getattr(item, "discount", 0) or 0)))
+        subtotal += taxable
+        value_map = {
+            "serial": str(index),
+            "description": Paragraph(_safe(item.description), styles["Cell"]),
+            "hsn": _safe(getattr(item, "hsn_code", "") or ""),
+            "quantity": _number(item.quantity),
+            "unit": _safe(getattr(item, "unit", "Nos") or "Nos"),
+            "rate": pdf_money(item.rate),
+            "discount": pdf_money(getattr(item, "discount", 0) or 0),
+            "amount": pdf_money(item.total if item.total is not None else taxable),
+        }
+        rows.append([value_map[key] for key, _ in columns])
+    rows.extend(_tax_rows(document, subtotal, is_labour_bill, columns))
+    table_width = 190 * mm
+    weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
+    total_weight = sum(weights[key] for key, _ in columns)
+    col_widths = [table_width * weights[key] / total_weight for key, _ in columns]
+    table = Table(rows, colWidths=col_widths, repeatRows=1)
+    label_index = len(columns) - 2
+    last_row = len(rows) - 1
+    summary_row_start = len(rows) - (2 if is_labour_bill else 4)
+    table_styles = [
+        ("GRID", (0, 0), (-1, -1), 0.55, GRID),
+        ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("ALIGN", (0, 0), (0, -1), "CENTER"),
+        ("ALIGN", (1, 1), (1, -1), "LEFT"),
+        ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("PADDING", (0, 0), (-1, -1), 5),
+        ("BACKGROUND", (label_index, summary_row_start), (-1, -1), LIGHT),
+        ("FONTNAME", (label_index, summary_row_start), (-1, -1), "Helvetica-Bold"),
+        ("FONTSIZE", (label_index, last_row), (-1, last_row), 10),
+    ]
+    if label_index > 0:
+        table_styles.append(("SPAN", (0, summary_row_start), (label_index - 1, summary_row_start),))
+        for row_index in range(summary_row_start + 1, len(rows)):
+            table_styles.append(("SPAN", (0, row_index), (label_index - 1, row_index)))
+    table.setStyle(TableStyle(table_styles))
     return table
 
 
-def _tax_rows(document, subtotal):
+def _tax_rows(document, subtotal, is_labour_bill=False, columns=None):
+    columns = columns or [("label", "Label"), ("amount", "Amount")]
+
+    def summary(label, value):
+        row = [""] * len(columns)
+        row[-2] = label
+        row[-1] = value
+        return row
+
+    if is_labour_bill:
+        return [
+            summary("Sub Total", pdf_money(subtotal)),
+            summary("Grand Total", pdf_money(getattr(document, "rounded_total", None) or whole_rupees(document.grand_total))),
+        ]
     cgst = sum((Decimal(str(item.cgst or 0)) for item in document.items), Decimal("0.00"))
     sgst = sum((Decimal(str(item.sgst or 0)) for item in document.items), Decimal("0.00"))
     igst = sum((Decimal(str(item.igst or 0)) for item in document.items), Decimal("0.00"))
@@ -251,16 +284,16 @@ def _tax_rows(document, subtotal):
     grand = getattr(document, "rounded_total", None) or whole_rupees(document.grand_total)
     if igst:
         return [
-            ["", "", "", "", "", "Sub Total", pdf_money(subtotal)],
-            ["", "", "", "", "", f"IGST {rate_label}", pdf_tax_money(igst)],
-            ["", "", "", "", "", "Round Off", pdf_tax_money(Decimal(grand) - Decimal(str(document.grand_total)))],
-            ["", "", "", "", "", "Grand Total", pdf_money(grand)],
+            summary("Sub Total", pdf_money(subtotal)),
+            summary(f"IGST {rate_label}", pdf_tax_money(igst)),
+            summary("Round Off", pdf_tax_money(Decimal(grand) - Decimal(str(document.grand_total)))),
+            summary("Grand Total", pdf_money(grand)),
         ]
     return [
-        ["", "", "", "", "", "Sub Total", pdf_money(subtotal)],
-        ["", "", "", "", "", f"CGST {rate_label}", pdf_tax_money(cgst)],
-        ["", "", "", "", "", f"SGST {rate_label}", pdf_tax_money(sgst)],
-        ["", "", "", "", "", "Grand Total", pdf_money(grand)],
+        summary("Sub Total", pdf_money(subtotal)),
+        summary(f"CGST {rate_label}", pdf_tax_money(cgst)),
+        summary(f"SGST {rate_label}", pdf_tax_money(sgst)),
+        summary("Grand Total", pdf_money(grand)),
     ]
 
 
@@ -327,7 +360,11 @@ def _footer_note(styles):
 
 def _address(customer):
     parts = [customer.ship_name, customer.address, customer.city, customer.pin, customer.state]
-    return "<br/>".join(part for part in parts if part)
+    return "<br/>".join(_safe(part) for part in parts if part)
+
+
+def _safe(value):
+    return escape(str(value or ""), {'"': "&quot;", "'": "&#x27;"})
 
 
 def _number(value):

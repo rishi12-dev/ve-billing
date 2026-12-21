@@ -137,6 +137,8 @@ def ensure_schema_compatibility():
                 "reference_number": "VARCHAR(120) DEFAULT ''",
                 "notes": "TEXT DEFAULT ''",
                 "terms": "TEXT DEFAULT ''",
+                "bill_type": "VARCHAR(20) NOT NULL DEFAULT 'gst'",
+                "deleted_at": "TIMESTAMP",
             },
         }
         for table_name, required_columns in document_columns.items():

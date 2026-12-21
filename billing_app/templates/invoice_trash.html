@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Deleted Bills</h1>
+    <p class="text-muted mb-0">Bills stay here for 7 days, then are permanently removed from the database.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('main.invoices') }}">Back to Invoices</a>
+</div>
+<section class="panel">
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead><tr><th>Invoice No.</th><th>Customer / Company</th><th>Deleted</th><th>Auto-delete after</th><th>Total</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for invoice in invoices %}
+        <tr>
+          <td>{{ invoice.invoice_number }}</td>
+          <td>{{ invoice.customer.company_name or invoice.customer.customer_name }}</td>
+          <td>{{ invoice.deleted_at|datefmt }}</td>
+          <td>{{ (invoice.deleted_at + timedelta(days=7))|datefmt }}</td>
+          <td>{{ invoice.rounded_total|money }}</td>
+          <td><form method="post" action="{{ url_for('main.restore_invoice', invoice_id=invoice.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-primary">Restore</button></form></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">Trash is empty.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

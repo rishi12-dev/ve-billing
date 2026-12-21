@@ -4,6 +4,8 @@
   <a href="{{ url_for('main.new_quotation') }}"><span>➕</span> <span>New Quotation</span></a>
   <a href="{{ url_for('main.invoices') }}"><span>🧾</span> <span>All Invoices</span></a>
   <a href="{{ url_for('main.new_invoice') }}"><span>⚡</span> <span>New Invoice</span></a>
+  <a href="{{ url_for('main.new_invoice', type='labour') }}"><span>🛠️</span> <span>New Labour Bill</span></a>
+  <a href="{{ url_for('main.invoice_trash') }}"><span>🗑️</span> <span>Deleted Bills</span></a>
   <a href="{{ url_for('main.supporting_quotations') }}"><span>📑</span> <span>Supporting Quotes</span></a>
   <a href="{{ url_for('main.customers') }}"><span>👥</span> <span>Customers</span></a>
   <a href="{{ url_for('main.payments') }}"><span>💳</span> <span>Payments</span></a>

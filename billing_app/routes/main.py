@@ -54,10 +54,33 @@ def inject_globals():
 
 @main_bp.before_request
 def enforce_login():
+    purge_expired_deleted_invoices()
     if request.endpoint in ["main.manifest", "main.service_worker"]:
         return None
     if not current_user.is_authenticated:
         return redirect(url_for("auth.login"))
+
+
+def active_invoices():
+    return Invoice.query.filter(Invoice.deleted_at.is_(None))
+
+
+def get_active_invoice(invoice_id):
+    return active_invoices().filter_by(id=invoice_id).first()
+
+
+def purge_expired_deleted_invoices():
+    """Permanently remove trashed bills once they have spent seven days in trash."""
+    try:
+        cutoff = datetime.utcnow() - timedelta(days=7)
+        expired = Invoice.query.filter(Invoice.deleted_at.isnot(None), Invoice.deleted_at <= cutoff).all()
+        if not expired:
+            return
+        for invoice in expired:
+            db.session.delete(invoice)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
 
 
 def admin_required():
@@ -77,7 +100,7 @@ def date_window():
     preset = request.args.get("range", "all")
     today_value = date.today()
     if preset == "all":
-        earliest_invoice = db.session.query(func.min(Invoice.invoice_date)).scalar()
+        earliest_invoice = db.session.query(func.min(Invoice.invoice_date)).filter(Invoice.deleted_at.is_(None)).scalar()
         return earliest_invoice or today_value, today_value, preset
     if preset == "today":
         return today_value, today_value, preset
@@ -201,6 +224,7 @@ def resolve_customer_from_form():
             customer.gstin = request.form.get("customer_gstin", "").strip()
             customer.phone = request.form.get("customer_phone", "").strip()
             customer.email = request.form.get("customer_email", "").strip()
+            customer.contact_person = request.form.get("customer_contact_person", "").strip()
             return customer.id
     if not customer_name:
         raise ValueError("Please enter customer details.")
@@ -212,6 +236,7 @@ def resolve_customer_from_form():
         existing.gstin = request.form.get("customer_gstin", "").strip()
         existing.phone = request.form.get("customer_phone", "").strip()
         existing.email = request.form.get("customer_email", "").strip()
+        existing.contact_person = request.form.get("customer_contact_person", "").strip()
         return existing.id
     customer = Customer(
         customer_name=customer_name,
@@ -221,6 +246,7 @@ def resolve_customer_from_form():
         gstin=request.form.get("customer_gstin", "").strip(),
         phone=request.form.get("customer_phone", "").strip(),
         email=request.form.get("customer_email", "").strip(),
+        contact_person=request.form.get("customer_contact_person", "").strip(),
     )
     db.session.add(customer)
     db.session.flush()
@@ -255,7 +281,7 @@ def friendly_integrity_error(exc, document_name):
 @login_required
 def dashboard():
     start, end, preset = date_window()
-    invoices = Invoice.query.filter(Invoice.invoice_date.between(start, end)).all()
+    invoices = active_invoices().filter(Invoice.invoice_date.between(start, end)).all()
     quotations = Quotation.query.filter(Quotation.date.between(start, end)).all()
     paid_count = sum(1 for inv in invoices if inv.payment_status == "Paid")
     pending_count = sum(1 for inv in invoices if inv.payment_status in ("Pending", "Partially Paid"))
@@ -278,12 +304,12 @@ def dashboard():
         [int(row[0]), int(row[1] or 0), int(row[2] or 0)]
         for row in (
             db.session.query(extract("month", Invoice.invoice_date), func.sum(Invoice.rounded_total), func.sum(Invoice.total_gst))
-            .filter(extract("year", Invoice.invoice_date) == date.today().year)
+            .filter(Invoice.deleted_at.is_(None), extract("year", Invoice.invoice_date) == date.today().year)
             .group_by(extract("month", Invoice.invoice_date))
             .all()
         )
     ]
-    recent_invoices = Invoice.query.order_by(Invoice.invoice_date.desc(), Invoice.id.desc()).limit(6).all()
+    recent_invoices = active_invoices().order_by(Invoice.invoice_date.desc(), Invoice.id.desc()).limit(6).all()
     recent_quotations = Quotation.query.order_by(Quotation.date.desc(), Quotation.id.desc()).limit(6).all()
     return render_template(
         "dashboard.html",
@@ -438,7 +464,7 @@ def convert_quotation(quotation_id):
 @login_required
 def invoices():
     q = request.args.get("q", "")
-    query = Invoice.query.join(Customer)
+    query = active_invoices().join(Customer)
     if q:
         query = query.filter(or_(Invoice.invoice_number.contains(q), Customer.customer_name.contains(q), Customer.ship_name.contains(q), Customer.gstin.contains(q), Invoice.payment_status.contains(q)))
     return render_template(
@@ -452,6 +478,7 @@ def invoices():
 @login_required
 def new_invoice():
     customers = Customer.query.order_by(Customer.customer_name).all()
+    bill_type = "labour" if request.args.get("type") == "labour" else "gst"
     if request.method == "POST":
         try:
             invoice = Invoice(
@@ -463,8 +490,12 @@ def new_invoice():
                 notes=request.form.get("notes", "").strip(),
                 terms=request.form.get("terms", "").strip(),
                 payment_status=request.form.get("payment_status", "Pending"),
+                bill_type="labour" if request.form.get("bill_type") == "labour" else "gst",
             )
             invoice.items = items_from_form(InvoiceItem)
+            if invoice.bill_type == "labour":
+                for item in invoice.items:
+                    item.gst_rate = 0
             apply_document_totals(invoice)
             db.session.add(invoice)
             db.session.flush()
@@ -489,13 +520,14 @@ def new_invoice():
     else:
         number = generate_invoice_number()
         db.session.commit()
-    return render_template("document_form.html", kind="Invoice", customers=customers, action=url_for("main.new_invoice"), number=number, document=None, item=None, mode="new")
+    action = url_for("main.new_invoice", type="labour") if bill_type == "labour" else url_for("main.new_invoice")
+    return render_template("document_form.html", kind="Invoice", customers=customers, action=action, number=number, document=None, item=None, mode="new", bill_type=bill_type)
 
 
 @main_bp.route("/invoices/<int:invoice_id>/edit", methods=["GET", "POST"])
 @login_required
 def edit_invoice(invoice_id):
-    invoice = db.session.get(Invoice, invoice_id)
+    invoice = get_active_invoice(invoice_id)
     if not invoice:
         flash("Invoice not found.", "danger")
         return redirect(url_for("main.invoices"))
@@ -511,6 +543,9 @@ def edit_invoice(invoice_id):
             invoice.terms = request.form.get("terms", "").strip()
             invoice.payment_status = request.form.get("payment_status", "Pending")
             invoice.items = items_from_form(InvoiceItem)
+            if invoice.bill_type == "labour":
+                for item in invoice.items:
+                    item.gst_rate = 0
             apply_document_totals(invoice)
             log_action("Invoice Edited", "Invoice", invoice.id)
             db.session.commit()
@@ -529,25 +564,50 @@ def edit_invoice(invoice_id):
 @main_bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
 @login_required
 def delete_invoice(invoice_id):
-    invoice = db.session.get(Invoice, invoice_id)
+    invoice = get_active_invoice(invoice_id)
     if not invoice:
         flash("Invoice not found.", "danger")
         return redirect(url_for("main.invoices"))
     number = invoice.invoice_number
+    log_action("Invoice Deleted", "Invoice", invoice.id, new_value=number)
+    invoice.deleted_at = datetime.utcnow()
     for history in InvoiceNumberHistory.query.filter_by(invoice_id=invoice.id).all():
         history.invoice_id = None
-    log_action("Invoice Deleted", "Invoice", invoice.id, new_value=number)
-    db.session.delete(invoice)
     db.session.commit()
-    flash(f"Invoice {number} deleted.", "success")
+    flash(f"Invoice {number} moved to Trash. It will be permanently deleted after 7 days.", "success")
+    return redirect(url_for("main.invoices"))
+
+
+@main_bp.route("/invoices/trash")
+@login_required
+def invoice_trash():
+    deleted = Invoice.query.filter(Invoice.deleted_at.isnot(None)).order_by(Invoice.deleted_at.desc()).all()
+    return render_template("invoice_trash.html", invoices=deleted, timedelta=timedelta)
+
+
+@main_bp.route("/invoices/<int:invoice_id>/restore", methods=["POST"])
+@login_required
+def restore_invoice(invoice_id):
+    invoice = Invoice.query.filter(Invoice.id == invoice_id, Invoice.deleted_at.isnot(None)).first()
+    if not invoice:
+        flash("Invoice not found in Trash.", "danger")
+        return redirect(url_for("main.invoice_trash"))
+    invoice.deleted_at = None
+    history = InvoiceNumberHistory.query.filter_by(invoice_number=invoice.invoice_number).first()
+    if history:
+        history.invoice_id = invoice.id
+    db.session.commit()
+    flash(f"Invoice {invoice.invoice_number} restored.", "success")
     return redirect(url_for("main.invoices"))
 
 
 @main_bp.route("/documents/<kind>/<int:doc_id>/pdf")
 @login_required
 def document_pdf(kind, doc_id):
-    model = Invoice if kind == "invoice" else Quotation
-    document = db.session.get(model, doc_id)
+    if kind not in ("invoice", "quotation"):
+        flash("Document not found.", "danger")
+        return redirect(url_for("main.dashboard"))
+    document = get_active_invoice(doc_id) if kind == "invoice" else db.session.get(Quotation, doc_id)
     if not document:
         flash("Document not found.", "danger")
         return redirect(url_for("main.dashboard"))
@@ -562,9 +622,9 @@ def document_pdf(kind, doc_id):
 @main_bp.route("/payments", methods=["GET", "POST"])
 @login_required
 def payments():
-    invoices = Invoice.query.order_by(Invoice.invoice_date.desc()).all()
+    invoices = active_invoices().order_by(Invoice.invoice_date.desc()).all()
     if request.method == "POST":
-        invoice = db.session.get(Invoice, int(request.form.get("invoice_id")))
+        invoice = get_active_invoice(int(request.form.get("invoice_id")))
         amount = int(request.form.get("amount_received", "0"))
         if not invoice:
             flash("Invoice not found.", "danger")
@@ -586,7 +646,8 @@ def payments():
             db.session.commit()
             flash("Payment recorded.", "success")
             return redirect(url_for("main.payments"))
-    return render_template("payments.html", invoices=invoices, payments=Payment.query.order_by(Payment.payment_date.desc()).all())
+    payments = Payment.query.join(Invoice).filter(Invoice.deleted_at.is_(None)).order_by(Payment.payment_date.desc()).all()
+    return render_template("payments.html", invoices=invoices, payments=payments)
 
 
 @main_bp.route("/gst", methods=["GET", "POST"])
@@ -607,7 +668,7 @@ def gst_summary():
         return redirect(url_for("main.gst_summary"))
     rows = {}
     for rate in ["0.00", "5.00", "12.00", "18.00", "28.00"]:
-        items = InvoiceItem.query.filter(InvoiceItem.gst_rate == dec(rate)).all()
+        items = InvoiceItem.query.join(Invoice).filter(Invoice.deleted_at.is_(None), Invoice.bill_type == "gst", InvoiceItem.gst_rate == dec(rate)).all()
         rows[rate] = {
             "taxable": sum((item.taxable_amount for item in items), dec(0)),
             "cgst": sum((item.cgst for item in items), dec(0)),
@@ -621,7 +682,7 @@ def gst_summary():
 @main_bp.route("/reports")
 @login_required
 def reports():
-    invoices = Invoice.query.order_by(Invoice.invoice_date.desc()).all()
+    invoices = active_invoices().order_by(Invoice.invoice_date.desc()).all()
     customers = Customer.query.order_by(Customer.customer_name).all()
     return render_template("reports.html", invoices=invoices, customers=customers)
 
@@ -631,16 +692,16 @@ def reports():
 def export(dataset):
     rows = []
     if dataset == "invoices":
-        rows = [{"Invoice": i.invoice_number, "Date": i.invoice_date, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total, "Paid": i.paid_amount, "Pending": i.pending_amount, "Status": i.payment_status} for i in Invoice.query.all()]
+        rows = [{"Invoice": i.invoice_number, "Date": i.invoice_date, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total, "Paid": i.paid_amount, "Pending": i.pending_amount, "Status": i.payment_status} for i in active_invoices().all()]
     elif dataset == "quotations":
         rows = [{"Quotation": q.quotation_number, "Date": q.date, "Customer": q.customer.customer_name, "Subject": q.subject, "Total": q.rounded_total, "Status": q.status} for q in Quotation.query.all()]
     elif dataset == "payments":
-        rows = [{"Invoice": p.invoice.invoice_number, "Date": p.payment_date, "Amount": p.amount_received, "Mode": p.payment_mode, "Reference": p.transaction_ref} for p in Payment.query.all()]
+        rows = [{"Invoice": p.invoice.invoice_number, "Date": p.payment_date, "Amount": p.amount_received, "Mode": p.payment_mode, "Reference": p.transaction_ref} for p in Payment.query.join(Invoice).filter(Invoice.deleted_at.is_(None)).all()]
     elif dataset == "customers":
         rows = [{"Customer": c.customer_name, "Company": c.company_name, "Ship": c.ship_name, "GSTIN": c.gstin, "Phone": c.phone, "Email": c.email} for c in Customer.query.all()]
     elif dataset == "gst":
         for rate in ["0.00", "5.00", "12.00", "18.00", "28.00"]:
-            items = InvoiceItem.query.filter(InvoiceItem.gst_rate == dec(rate)).all()
+            items = InvoiceItem.query.join(Invoice).filter(Invoice.deleted_at.is_(None), Invoice.bill_type == "gst", InvoiceItem.gst_rate == dec(rate)).all()
             cgst = sum((item.cgst for item in items), dec(0))
             sgst = sum((item.sgst for item in items), dec(0))
             igst = sum((item.igst for item in items), dec(0))
@@ -653,7 +714,7 @@ def export(dataset):
                 "Total GST": cgst + sgst + igst,
             })
     elif dataset == "sales":
-        rows = [{"Date": i.invoice_date, "Invoice": i.invoice_number, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total} for i in Invoice.query.all()]
+        rows = [{"Date": i.invoice_date, "Invoice": i.invoice_number, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total} for i in active_invoices().all()]
     else:
         flash("Unknown export type.", "danger")
         return redirect(url_for("main.reports"))
