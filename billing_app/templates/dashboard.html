@@ -7,7 +7,7 @@
   </div>
   <form class="filter-bar" method="get">
     <select class="form-select form-select-sm" name="range" onchange="this.form.submit()">
-      {% for value,label in [('today','Today'),('week','This Week'),('month','This Month'),('quarter','This Quarter'),('fy','Financial Year'),('custom','Custom Date')] %}
+      {% for value,label in [('all','All Time'),('today','Today'),('week','This Week'),('month','This Month'),('quarter','This Quarter'),('fy','Financial Year'),('custom','Custom Date')] %}
       <option value="{{ value }}" {% if preset == value %}selected{% endif %}>{{ label }}</option>
       {% endfor %}
     </select>

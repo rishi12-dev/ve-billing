@@ -4,6 +4,7 @@ services:
     env: python
     plan: free
     region: oregon
+    rootDir: billing_app
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 8 --timeout 120 "app:create_app()"
     envVars:
@@ -12,4 +13,4 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: DATABASE_URL
-        value: sqlite:////opt/render/project/src/database/billing.db
+        sync: false

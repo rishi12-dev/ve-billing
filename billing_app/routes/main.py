@@ -74,8 +74,11 @@ def parse_date(value, fallback=None):
 
 
 def date_window():
-    preset = request.args.get("range", "month")
+    preset = request.args.get("range", "all")
     today_value = date.today()
+    if preset == "all":
+        earliest_invoice = db.session.query(func.min(Invoice.invoice_date)).scalar()
+        return earliest_invoice or today_value, today_value, preset
     if preset == "today":
         return today_value, today_value, preset
     if preset == "week":
