@@ -2,3 +2,8 @@
 __pycache__/
 *.py[cod]
 local-app.log
+.env
+.env.*
+!.env.example
+.neon
+node_modules/
