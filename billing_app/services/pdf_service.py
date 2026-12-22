@@ -118,6 +118,9 @@ def _styles():
     base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.7, leading=10.4))
     base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
+    base.add(ParagraphStyle("PartyCenter", parent=base["PartyCell"], alignment=TA_CENTER))
+    base.add(ParagraphStyle("PartyCenterBold", parent=base["PartyCenter"], fontName="Helvetica-Bold"))
+    base.add(ParagraphStyle("PartyCenterLabel", parent=base["PartyLabel"], alignment=TA_CENTER))
     base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#d8e3f0"), alignment=TA_RIGHT))
     base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=colors.white))
     base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=colors.white))
@@ -188,26 +191,26 @@ def _party_block(kind, document, styles):
     date_value = getattr(document, "invoice_date", None) or getattr(document, "date", "")
     doc_number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "")
     company_name = (customer.company_name or "").strip()
-    left = [Paragraph("BILL TO", styles["PartyLabel"])]
+    left = [Paragraph("BILL TO", styles["PartyCenterLabel"])]
     if company_name:
-        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCellBold"]))
+        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCenterBold"]))
         if customer.customer_name and customer.customer_name.strip().lower() != company_name.lower():
-            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["PartyCell"]))
+            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["PartyCenter"]))
     else:
-        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["PartyCellBold"]))
+        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["PartyCenterBold"]))
     address = _address(customer)
     if address:
-        left.append(Paragraph(address, styles["PartyCell"]))
+        left.append(Paragraph(address, styles["PartyCenter"]))
     if customer.gstin:
-        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["PartyCell"]))
+        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["PartyCenter"]))
     if customer.contact_person:
-        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["PartyCell"]))
+        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["PartyCenter"]))
     if customer.phone:
-        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["PartyCell"]))
+        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["PartyCenter"]))
     if customer.email:
-        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["PartyCell"]))
+        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["PartyCenter"]))
     if getattr(document, "subject", ""):
-        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCell"]))
+        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCenter"]))
     label = "Invoice No." if kind == "Invoice" else "Quotation No."
     right_rows = [
         [label, _safe(doc_number)],
