@@ -45,8 +45,12 @@ def calculate_item(quantity, rate, discount, gst_rate, interstate=False):
 
 
 def amount_in_words(number):
-    number = int(number)
-    if number == 0:
+    amount = dec(number)
+    if amount < 0:
+        return "Minus " + amount_in_words(abs(amount))
+    rupees = int(amount)
+    paise = int((amount - Decimal(rupees)) * 100)
+    if rupees == 0 and paise == 0:
         return "Zero Rupees Only"
     ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
     teens = ["Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"]
@@ -69,14 +73,18 @@ def amount_in_words(number):
 
     parts = []
     for divisor, label in ((10000000, "Crore"), (100000, "Lakh"), (1000, "Thousand")):
-        value = number // divisor
+        value = rupees // divisor
         if value:
             parts.append(words_below_1000(value) + " " + label)
-            number %= divisor
-    if number:
-        parts.append(words_below_1000(number))
-    return " ".join(parts) + " Rupees Only"
+            rupees %= divisor
+    if rupees:
+        parts.append(words_below_1000(rupees))
+    result = (" ".join(parts) + " Rupees") if parts else "Zero Rupees"
+    if paise:
+        result += " and " + words_below_1000(paise) + " Paise"
+    return result + " Only"
 
 
 def money(value):
-    return f"₹{whole_rupees(value):,}"
+    value = dec(value)
+    return f"₹{value:,.2f}"

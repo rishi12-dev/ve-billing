@@ -138,10 +138,12 @@ def apply_document_totals(document):
         grand += result["total"]
     document.taxable_amount = taxable
     document.total_gst = gst
+    document.round_off = dec(getattr(document, "round_off", 0))
+    grand += document.round_off
     document.grand_total = grand
     if hasattr(document, "rounded_total"):
         document.rounded_total = whole_rupees(grand)
-        document.amount_words = amount_in_words(document.rounded_total)
+        document.amount_words = amount_in_words(grand)
     if hasattr(document, "total_discount"):
         document.total_discount = sum((dec(item.discount) for item in document.items), dec(0))
 
@@ -170,6 +172,8 @@ def items_from_form(model):
     rates = request.form.getlist("rate[]") or request.form.getlist("rate")
     discounts = request.form.getlist("discount[]") or request.form.getlist("discount")
     gst_rates = request.form.getlist("gst_rate[]") or request.form.getlist("gst_rate")
+    labour_start_dates = request.form.getlist("labour_start_date[]")
+    labour_end_dates = request.form.getlist("labour_end_date[]")
     items = []
     for index, description in enumerate(descriptions):
         description = description.strip()
@@ -185,6 +189,11 @@ def items_from_form(model):
             item.hsn_code = _list_value(hsn_codes, index, "").strip()
         if hasattr(item, "unit"):
             item.unit = _list_value(units, index, "Nos").strip() or "Nos"
+        if hasattr(item, "labour_start_date"):
+            item.labour_start_date = parse_date(_list_value(labour_start_dates, index, ""), fallback=None) if _list_value(labour_start_dates, index, "") else None
+            item.labour_end_date = parse_date(_list_value(labour_end_dates, index, ""), fallback=None) if _list_value(labour_end_dates, index, "") else None
+            if item.labour_start_date and item.labour_end_date and item.labour_end_date < item.labour_start_date:
+                raise ValueError("Labour end date must be on or after the start date.")
         if hasattr(item, "discount"):
             item.discount = dec(_list_value(discounts, index, "0"))
         items.append(item)
@@ -286,7 +295,7 @@ def dashboard():
     paid_count = sum(1 for inv in invoices if inv.payment_status == "Paid")
     pending_count = sum(1 for inv in invoices if inv.payment_status in ("Pending", "Partially Paid"))
     cards = {
-        "total_sales": sum((inv.rounded_total for inv in invoices), 0),
+        "total_sales": sum((inv.grand_total for inv in invoices), 0),
         "taxable_sales": sum((inv.taxable_amount for inv in invoices), dec(0)),
         "total_gst": sum((inv.total_gst for inv in invoices), dec(0)),
         "received": sum((inv.paid_amount for inv in invoices), 0),
@@ -294,16 +303,16 @@ def dashboard():
         "paid_count": paid_count,
         "pending_count": pending_count,
         "quotation_count": len(quotations),
-        "quotation_value": sum((q.rounded_total for q in quotations), 0),
+        "quotation_value": sum((q.grand_total for q in quotations), 0),
         "accepted_quotations": sum(1 for q in quotations if q.status == "Accepted"),
         "pending_quotations": sum(1 for q in quotations if q.status in ("Draft", "Sent")),
         "invoice_count": len(invoices),
         "cancelled_count": sum(1 for inv in invoices if inv.payment_status == "Cancelled"),
     }
     monthly_rows = [
-        [int(row[0]), int(row[1] or 0), int(row[2] or 0)]
+        [int(row[0]), round(float(row[1] or 0), 2), round(float(row[2] or 0), 2)]
         for row in (
-            db.session.query(extract("month", Invoice.invoice_date), func.sum(Invoice.rounded_total), func.sum(Invoice.total_gst))
+            db.session.query(extract("month", Invoice.invoice_date), func.sum(Invoice.grand_total), func.sum(Invoice.total_gst))
             .filter(Invoice.deleted_at.is_(None), extract("year", Invoice.invoice_date) == date.today().year)
             .group_by(extract("month", Invoice.invoice_date))
             .all()
@@ -381,6 +390,7 @@ def new_quotation():
                 notes=request.form.get("notes", "").strip(),
                 terms=request.form.get("terms", "").strip() or QUOTATION_DEFAULT_TERMS,
                 status=request.form.get("status", "Draft"),
+                round_off=dec(request.form.get("round_off", "0")),
             )
             quotation.items = items_from_form(QuotationItem)
             apply_document_totals(quotation)
@@ -416,6 +426,7 @@ def edit_quotation(quotation_id):
             quotation.notes = request.form.get("notes", "").strip()
             quotation.terms = request.form.get("terms", "").strip()
             quotation.status = request.form.get("status", "Draft")
+            quotation.round_off = dec(request.form.get("round_off", "0"))
             quotation.items = items_from_form(QuotationItem)
             apply_document_totals(quotation)
             log_action("Quotation Edited", "Quotation", quotation.id)
@@ -443,7 +454,7 @@ def convert_quotation(quotation_id):
         invoice_number=generate_invoice_number(), invoice_date=date.today(),
         customer_id=quotation.customer_id, quotation_id=quotation.id,
         subject=quotation.subject, reference_number=quotation.reference_number,
-        notes=quotation.notes, terms=quotation.terms,
+        notes=quotation.notes, terms=quotation.terms, round_off=quotation.round_off,
     )
     for qitem in quotation.items:
         invoice.items.append(InvoiceItem(description=qitem.description, hsn_code=qitem.hsn_code, quantity=qitem.quantity, unit=qitem.unit, rate=qitem.rate, discount=qitem.discount, gst_rate=qitem.gst_rate))
@@ -491,11 +502,13 @@ def new_invoice():
                 terms=request.form.get("terms", "").strip(),
                 payment_status=request.form.get("payment_status", "Pending"),
                 bill_type="labour" if request.form.get("bill_type") == "labour" else "gst",
+                round_off=dec(request.form.get("round_off", "0")),
             )
             invoice.items = items_from_form(InvoiceItem)
             if invoice.bill_type == "labour":
                 for item in invoice.items:
                     item.gst_rate = 0
+                    item.unit = "Day"
             apply_document_totals(invoice)
             db.session.add(invoice)
             db.session.flush()
@@ -542,10 +555,12 @@ def edit_invoice(invoice_id):
             invoice.notes = request.form.get("notes", "").strip()
             invoice.terms = request.form.get("terms", "").strip()
             invoice.payment_status = request.form.get("payment_status", "Pending")
+            invoice.round_off = dec(request.form.get("round_off", "0"))
             invoice.items = items_from_form(InvoiceItem)
             if invoice.bill_type == "labour":
                 for item in invoice.items:
                     item.gst_rate = 0
+                    item.unit = "Day"
             apply_document_totals(invoice)
             log_action("Invoice Edited", "Invoice", invoice.id)
             db.session.commit()
@@ -616,6 +631,7 @@ def document_pdf(kind, doc_id):
     response = send_file(path, as_attachment=not preview, download_name=path.name, max_age=0)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
     return response
 
 
@@ -692,9 +708,9 @@ def reports():
 def export(dataset):
     rows = []
     if dataset == "invoices":
-        rows = [{"Invoice": i.invoice_number, "Date": i.invoice_date, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total, "Paid": i.paid_amount, "Pending": i.pending_amount, "Status": i.payment_status} for i in active_invoices().all()]
+        rows = [{"Invoice": i.invoice_number, "Date": i.invoice_date, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.grand_total, "Paid": i.paid_amount, "Pending": i.pending_amount, "Status": i.payment_status} for i in active_invoices().all()]
     elif dataset == "quotations":
-        rows = [{"Quotation": q.quotation_number, "Date": q.date, "Customer": q.customer.customer_name, "Subject": q.subject, "Total": q.rounded_total, "Status": q.status} for q in Quotation.query.all()]
+        rows = [{"Quotation": q.quotation_number, "Date": q.date, "Customer": q.customer.customer_name, "Subject": q.subject, "Total": q.grand_total, "Status": q.status} for q in Quotation.query.all()]
     elif dataset == "payments":
         rows = [{"Invoice": p.invoice.invoice_number, "Date": p.payment_date, "Amount": p.amount_received, "Mode": p.payment_mode, "Reference": p.transaction_ref} for p in Payment.query.join(Invoice).filter(Invoice.deleted_at.is_(None)).all()]
     elif dataset == "customers":
@@ -714,7 +730,7 @@ def export(dataset):
                 "Total GST": cgst + sgst + igst,
             })
     elif dataset == "sales":
-        rows = [{"Date": i.invoice_date, "Invoice": i.invoice_number, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.rounded_total} for i in active_invoices().all()]
+        rows = [{"Date": i.invoice_date, "Invoice": i.invoice_number, "Customer": i.customer.customer_name, "Taxable": i.taxable_amount, "GST": i.total_gst, "Total": i.grand_total} for i in active_invoices().all()]
     else:
         flash("Unknown export type.", "danger")
         return redirect(url_for("main.reports"))

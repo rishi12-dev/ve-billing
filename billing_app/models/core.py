@@ -74,6 +74,7 @@ class Quotation(TimestampMixin, db.Model):
     status = db.Column(db.String(40), default="Draft", nullable=False)
     taxable_amount = db.Column(db.Numeric(12, 2), default=0)
     total_gst = db.Column(db.Numeric(12, 2), default=0)
+    round_off = db.Column(db.Numeric(12, 2), default=0)
     grand_total = db.Column(db.Numeric(12, 2), default=0)
     rounded_total = db.Column(db.Integer, default=0)
     amount_words = db.Column(db.String(255), default="")
@@ -111,6 +112,7 @@ class Invoice(TimestampMixin, db.Model):
     payment_status = db.Column(db.String(40), default="Pending", nullable=False)
     bill_type = db.Column(db.String(20), default="gst", nullable=False)
     deleted_at = db.Column(db.DateTime)
+    round_off = db.Column(db.Numeric(12, 2), default=0)
     taxable_amount = db.Column(db.Numeric(12, 2), default=0)
     total_discount = db.Column(db.Numeric(12, 2), default=0)
     total_gst = db.Column(db.Numeric(12, 2), default=0)
@@ -129,7 +131,7 @@ class Invoice(TimestampMixin, db.Model):
 
     @property
     def pending_amount(self):
-        return max(int(self.rounded_total or 0) - int(self.paid_amount or 0), 0)
+        return max(self.grand_total or 0, 0) - self.paid_amount if (self.grand_total or 0) > self.paid_amount else 0
 
 
 class InvoiceItem(db.Model):
@@ -139,6 +141,8 @@ class InvoiceItem(db.Model):
     hsn_code = db.Column(db.String(40), default="")
     quantity = db.Column(db.Numeric(12, 2), nullable=False)
     unit = db.Column(db.String(40), default="Nos")
+    labour_start_date = db.Column(db.Date)
+    labour_end_date = db.Column(db.Date)
     rate = db.Column(db.Numeric(12, 2), nullable=False)
     discount = db.Column(db.Numeric(12, 2), default=0)
     gst_rate = db.Column(db.Numeric(5, 2), default=18)

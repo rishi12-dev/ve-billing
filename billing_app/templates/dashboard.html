@@ -127,7 +127,7 @@
             <small class="text-muted">{{ inv.customer.customer_name }} • {{ inv.invoice_date|datefmt }}</small>
           </div>
           <div class="text-end">
-            <strong class="d-block">{{ inv.rounded_total|money }}</strong>
+            <strong class="d-block">{{ inv.grand_total|money }}</strong>
             <span class="badge {% if inv.payment_status == 'Paid' %}bg-success{% elif inv.payment_status == 'Pending' %}bg-warning text-dark{% else %}bg-secondary{% endif %}" style="font-size: 10px;">
               {{ inv.payment_status }}
             </span>

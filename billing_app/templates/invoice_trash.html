@@ -18,7 +18,7 @@
           <td>{{ invoice.customer.company_name or invoice.customer.customer_name }}</td>
           <td>{{ invoice.deleted_at|datefmt }}</td>
           <td>{{ (invoice.deleted_at + timedelta(days=7))|datefmt }}</td>
-          <td>{{ invoice.rounded_total|money }}</td>
+          <td>{{ invoice.grand_total|money }}</td>
           <td><form method="post" action="{{ url_for('main.restore_invoice', invoice_id=invoice.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-primary">Restore</button></form></td>
         </tr>
         {% else %}

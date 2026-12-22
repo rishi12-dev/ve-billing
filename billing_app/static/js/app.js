@@ -396,7 +396,8 @@ function updateChartTheme() {
 // ==========================================================================
 function calculateLiveTotals() {
   const rows = document.querySelectorAll(".item-card-row, .item-row");
-  const isLabourBill = document.getElementById("documentForm")?.dataset.billType === "labour";
+  const form = document.getElementById("documentForm");
+  const isLabourBill = form?.dataset.billType === "labour";
   let totalTaxable = 0;
   let totalGST = 0;
 
@@ -419,7 +420,8 @@ function calculateLiveTotals() {
     totalGST += gst;
   });
 
-  const grandTotal = totalTaxable + totalGST;
+  const roundOff = parseFloat(document.getElementById("manualRoundOff")?.value) || 0;
+  const grandTotal = totalTaxable + totalGST + roundOff;
 
   const liveTaxable = document.getElementById("liveTaxable");
   const liveGST = document.getElementById("liveGST");
@@ -487,7 +489,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const clone = first.cloneNode(true);
       clone.querySelectorAll("input, textarea").forEach(input => {
         if (input.name === "quantity[]") input.value = "1";
-        else if (input.name === "unit[]") input.value = "Nos";
+        else if (input.name === "unit[]") input.value = document.getElementById("documentForm")?.dataset.billType === "labour" ? "Day" : "Nos";
         else if (input.name === "rate[]" || input.name === "discount[]") input.value = "0";
         else input.value = "";
       });
@@ -517,4 +519,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     refreshItemRows();
   }
+
+  document.getElementById("manualRoundOff")?.addEventListener("input", calculateLiveTotals);
 });

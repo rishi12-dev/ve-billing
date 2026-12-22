@@ -12,7 +12,7 @@ from reportlab.platypus import Image as RLImage
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from models.core import CompanySetting
-from utils.money import amount_in_words, whole_rupees
+from utils.money import amount_in_words
 
 NAVY = colors.HexColor("#142446")
 RED = colors.HexColor("#9c2f24")
@@ -48,7 +48,7 @@ def generate_document_pdf(kind, document, output_dir):
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "document")
-    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
     path = output_dir / f"{kind.lower()}-{number.replace('/', '-')}-{stamp}.pdf"
     doc = SimpleDocTemplate(
         str(path),
@@ -203,14 +203,17 @@ def _items_table(document, styles):
     has_hsn = any(getattr(item, "hsn_code", "").strip() for item in items)
     has_unit = any((getattr(item, "unit", "Nos") or "Nos").strip().lower() != "nos" for item in items)
     has_discount = any(Decimal(str(getattr(item, "discount", 0) or 0)) != 0 for item in items)
-    columns = [("serial", "S.No."), ("description", "Description")]
-    if has_hsn:
+    has_labour_period = is_labour_bill and any(getattr(item, "labour_start_date", None) or getattr(item, "labour_end_date", None) for item in items)
+    columns = [("serial", "S.No."), ("description", "Labour Description" if is_labour_bill else "Description")]
+    if has_labour_period:
+        columns.append(("work_period", "Work Period"))
+    elif has_hsn and not is_labour_bill:
         columns.append(("hsn", "HSN/SAC"))
-    columns.append(("quantity", "Qty."))
-    if has_unit:
+    columns.append(("quantity", "Days" if is_labour_bill else "Qty."))
+    if has_unit and not is_labour_bill:
         columns.append(("unit", "Unit"))
-    columns.append(("rate", "Rate"))
-    if has_discount:
+    columns.append(("rate", "Rate/Day" if is_labour_bill else "Rate"))
+    if has_discount and not is_labour_bill:
         columns.append(("discount", "Discount"))
     columns.append(("amount", "Line Total"))
     rows = [[Paragraph(f"<b>{heading}</b>", styles["CellBold"]) for _, heading in columns]]
@@ -224,6 +227,7 @@ def _items_table(document, styles):
             "serial": str(index),
             "description": Paragraph(_safe(item.description), styles["Cell"]),
             "hsn": _safe(getattr(item, "hsn_code", "") or ""),
+            "work_period": _work_period(item),
             "quantity": _number(item.quantity),
             "unit": _safe(getattr(item, "unit", "Nos") or "Nos"),
             "rate": pdf_money(item.rate),
@@ -231,15 +235,16 @@ def _items_table(document, styles):
             "amount": pdf_money(item.total if item.total is not None else taxable),
         }
         rows.append([value_map[key] for key, _ in columns])
-    rows.extend(_tax_rows(document, subtotal, is_labour_bill, columns))
+    summary_rows = _tax_rows(document, subtotal, is_labour_bill, columns)
+    rows.extend(summary_rows)
     table_width = 190 * mm
-    weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
+    weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "work_period": 0.21, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
     total_weight = sum(weights[key] for key, _ in columns)
     col_widths = [table_width * weights[key] / total_weight for key, _ in columns]
     table = Table(rows, colWidths=col_widths, repeatRows=1)
     label_index = len(columns) - 2
     last_row = len(rows) - 1
-    summary_row_start = len(rows) - (2 if is_labour_bill else 4)
+    summary_row_start = len(rows) - len(summary_rows)
     table_styles = [
         ("GRID", (0, 0), (-1, -1), 0.55, GRID),
         ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
@@ -272,34 +277,37 @@ def _tax_rows(document, subtotal, is_labour_bill=False, columns=None):
         return row
 
     if is_labour_bill:
-        return [
-            summary("Sub Total", pdf_money(subtotal)),
-            summary("Grand Total", pdf_money(getattr(document, "rounded_total", None) or whole_rupees(document.grand_total))),
-        ]
+        rows = [summary("Sub Total", pdf_money(subtotal))]
+        if Decimal(str(getattr(document, "round_off", 0) or 0)) != 0:
+            rows.append(summary("Round Off", pdf_tax_money(document.round_off)))
+        rows.append(summary("Grand Total", pdf_money(document.grand_total)))
+        return rows
     cgst = sum((Decimal(str(item.cgst or 0)) for item in document.items), Decimal("0.00"))
     sgst = sum((Decimal(str(item.sgst or 0)) for item in document.items), Decimal("0.00"))
     igst = sum((Decimal(str(item.igst or 0)) for item in document.items), Decimal("0.00"))
     rates = sorted({Decimal(str(item.gst_rate or 0)) for item in document.items})
     rate_label = _rate_label(rates)
-    grand = getattr(document, "rounded_total", None) or whole_rupees(document.grand_total)
+    grand = document.grand_total
+    round_off = Decimal(str(getattr(document, "round_off", 0) or 0))
     if igst:
-        return [
+        rows = [
             summary("Sub Total", pdf_money(subtotal)),
             summary(f"IGST {rate_label}", pdf_tax_money(igst)),
-            summary("Round Off", pdf_tax_money(Decimal(grand) - Decimal(str(document.grand_total)))),
-            summary("Grand Total", pdf_money(grand)),
         ]
-    return [
-        summary("Sub Total", pdf_money(subtotal)),
-        summary(f"CGST {rate_label}", pdf_tax_money(cgst)),
-        summary(f"SGST {rate_label}", pdf_tax_money(sgst)),
-        summary("Grand Total", pdf_money(grand)),
-    ]
+    else:
+        rows = [
+            summary("Sub Total", pdf_money(subtotal)),
+            summary(f"CGST {rate_label}", pdf_tax_money(cgst)),
+            summary(f"SGST {rate_label}", pdf_tax_money(sgst)),
+        ]
+    if round_off != 0:
+        rows.append(summary("Round Off", pdf_tax_money(round_off)))
+    rows.append(summary("Grand Total", pdf_money(grand)))
+    return rows
 
 
 def _amount_words_block(document, styles):
-    total = getattr(document, "rounded_total", None) or whole_rupees(document.grand_total)
-    words = getattr(document, "amount_words", "") or amount_in_words(total)
+    words = amount_in_words(document.grand_total)
     table = Table(
         [[Paragraph("<b>Amount in Words :</b>", styles["CellBold"]), Paragraph(words, styles["CellBold"])]],
         colWidths=[36 * mm, 154 * mm],
@@ -374,6 +382,15 @@ def _number(value):
     return str(int(value)) if value == value.to_integral() else str(value)
 
 
+def _work_period(item):
+    start = getattr(item, "labour_start_date", None)
+    end = getattr(item, "labour_end_date", None)
+    format_date = lambda value: value.strftime("%d/%m/%Y") if value else ""
+    if start and end:
+        return f"{format_date(start)} to {format_date(end)}"
+    return format_date(start or end) or "-"
+
+
 def _rate_label(rates):
     if len(rates) == 1:
         half = rates[0] / 2
@@ -384,11 +401,10 @@ def _rate_label(rates):
 
 
 def pdf_money(value):
-    return f"Rs. {whole_rupees(value):,}"
+    value = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+    return f"Rs. {value:,.2f}"
 
 
 def pdf_tax_money(value):
     value = Decimal(str(value or 0)).quantize(Decimal("0.01"))
-    if value == value.to_integral():
-        return f"Rs. {int(value):,}"
     return f"Rs. {value:,.2f}"

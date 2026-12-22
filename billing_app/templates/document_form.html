@@ -151,35 +151,48 @@
             <textarea class="form-control item-calc-trigger" rows="2" name="description[]" placeholder="Item details, specifications..." required>{{ row.description if row else '' }}</textarea>
           </div>
 
+          {% if current_bill_type != 'labour' %}
           <!-- HSN -->
           <div class="col-6 col-md-2">
             <label class="form-label small fw-semibold">HSN/SAC</label>
             <input class="form-control form-control-sm" name="hsn_code[]" value="{{ row.hsn_code if row else '' }}" placeholder="e.g. 8483">
           </div>
+          {% else %}
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Work From</label>
+            <input class="form-control form-control-sm" name="labour_start_date[]" type="date" value="{{ row.labour_start_date.isoformat() if row and row.labour_start_date else '' }}">
+          </div>
+          <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold">Work To</label>
+            <input class="form-control form-control-sm" name="labour_end_date[]" type="date" value="{{ row.labour_end_date.isoformat() if row and row.labour_end_date else '' }}">
+          </div>
+          {% endif %}
 
           <!-- Quantity -->
           <div class="col-6 col-md-2">
-            <label class="form-label small fw-semibold">Quantity <span class="text-danger">*</span></label>
+            <label class="form-label small fw-semibold">{{ 'Days' if current_bill_type == 'labour' else 'Quantity' }} <span class="text-danger">*</span></label>
             <input class="form-control form-control-sm item-qty item-calc-trigger" name="quantity[]" type="number" step="0.01" value="{{ row.quantity if row else '1' }}" min="0" required>
           </div>
 
           <!-- Unit -->
           <div class="col-6 col-md-2">
             <label class="form-label small fw-semibold">Unit</label>
-            <input class="form-control form-control-sm" name="unit[]" value="{{ row.unit if row else 'Nos' }}" placeholder="Nos, Set, Kg">
+            <input class="form-control form-control-sm" name="unit[]" value="{{ row.unit if row else ('Day' if current_bill_type == 'labour' else 'Nos') }}" placeholder="{{ 'Day' if current_bill_type == 'labour' else 'Nos, Set, Kg' }}" {% if current_bill_type == 'labour' %}readonly{% endif %}>
           </div>
 
           <!-- Rate -->
           <div class="col-6 col-md-3">
-            <label class="form-label small fw-semibold">Rate (₹) <span class="text-danger">*</span></label>
+            <label class="form-label small fw-semibold">{{ 'Rate per Day (₹)' if current_bill_type == 'labour' else 'Rate (₹)' }} <span class="text-danger">*</span></label>
             <input class="form-control form-control-sm item-rate item-calc-trigger" name="rate[]" type="number" step="0.01" value="{{ row.rate if row else '0' }}" min="0" required>
           </div>
 
+          {% if current_bill_type != 'labour' %}
           <!-- Discount -->
           <div class="col-6 col-md-3">
             <label class="form-label small fw-semibold">Discount (₹)</label>
             <input class="form-control form-control-sm item-disc item-calc-trigger" name="discount[]" type="number" step="0.01" value="{{ row.discount if row else '0' }}" min="0">
           </div>
+          {% endif %}
 
           <!-- GST Rate -->
           {% if current_bill_type != 'labour' %}
@@ -231,13 +244,18 @@
           <h2 class="h5 fw-bold mb-3 text-teal">Invoice Summary (Live)</h2>
           
           <div class="d-flex justify-content-between py-2 border-bottom">
-            <span class="text-muted">Taxable Amount:</span>
+            <span class="text-muted">{{ 'Labour Amount:' if current_bill_type == 'labour' else 'Taxable Amount:' }}</span>
             <strong id="liveTaxable">₹0.00</strong>
           </div>
           
           <div class="d-flex justify-content-between py-2 border-bottom">
             {% if current_bill_type != 'labour' %}<span class="text-muted">Total GST:</span>
             <strong id="liveGST">₹0.00</strong>{% endif %}
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center py-2 border-bottom gap-3">
+            <label class="text-muted mb-0" for="manualRoundOff">Manual Round Off (₹)</label>
+            <input class="form-control form-control-sm text-end" style="max-width: 130px" id="manualRoundOff" name="round_off" type="number" step="0.01" value="{{ doc.round_off if doc else '0.00' }}">
           </div>
 
           <div class="d-flex justify-content-between py-3">
