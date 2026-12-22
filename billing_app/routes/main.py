@@ -627,6 +627,12 @@ def document_pdf(kind, doc_id):
         flash("Document not found.", "danger")
         return redirect(url_for("main.dashboard"))
     path = generate_document_pdf(kind.title(), document, current_app.config["GENERATED_PDF_FOLDER"])
+    if request.args.get("print") == "1":
+        return render_template(
+            "document_print.html",
+            title=document.invoice_number if kind == "invoice" else document.quotation_number,
+            pdf_url=url_for("main.document_pdf", kind=kind, doc_id=doc_id, preview=1, v=document.updated_at.timestamp() if document.updated_at else datetime.utcnow().timestamp()),
+        )
     preview = request.args.get("preview") == "1"
     response = send_file(path, as_attachment=not preview, download_name=path.name, max_age=0)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

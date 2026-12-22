@@ -82,8 +82,16 @@ def generate_document_pdf(kind, document, output_dir):
         Spacer(1, 4),
         _footer_note(styles),
     ]
-    doc.build(story)
+    doc.build(story, onFirstPage=_draw_page_border, onLaterPages=_draw_page_border)
     return path
+
+
+def _draw_page_border(canvas, doc):
+    canvas.saveState()
+    canvas.setStrokeColor(colors.HexColor("#cbd8e5"))
+    canvas.setLineWidth(0.65)
+    canvas.roundRect(5 * mm, 5 * mm, A4[0] - 10 * mm, A4[1] - 10 * mm, 2 * mm, stroke=1, fill=0)
+    canvas.restoreState()
 
 
 def _styles():
@@ -91,7 +99,7 @@ def _styles():
     base.add(ParagraphStyle("Brand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=25, leading=27, textColor=RED, alignment=TA_CENTER))
     base.add(ParagraphStyle("Tagline", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("SmallCenter", parent=base["Normal"], fontSize=8.5, leading=10.5, textColor=NAVY, alignment=TA_CENTER))
-    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=colors.white, alignment=TA_CENTER))
+    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("Cell", parent=base["Normal"], fontSize=9.1, leading=11.2))
     base.add(ParagraphStyle("CellBold", parent=base["Cell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("CellHeaderCenter", parent=base["CellBold"], alignment=TA_CENTER))
@@ -100,7 +108,7 @@ def _styles():
     base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
     base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#64748b"), alignment=TA_CENTER))
     base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_CENTER, textColor=NAVY))
-    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=11, leading=13, alignment=TA_CENTER, textColor=colors.white))
+    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=11, leading=13, alignment=TA_CENTER, textColor=NAVY))
     base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.8, leading=11.5))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
@@ -153,8 +161,8 @@ def _title_block(title, styles):
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (0, 0), NAVY),
-                ("BOX", (0, 0), (-1, -1), 0.4, NAVY),
+                ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#e4edf7")),
+                ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#c4d2e2")),
                 ("BACKGROUND", (0, 1), (0, 1), PALE_TEAL),
                 ("PADDING", (0, 0), (-1, -1), 4),
             ]
@@ -317,7 +325,9 @@ def _totals_table(document, styles):
     table = Table([cells], colWidths=widths, hAlign="LEFT")
     commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.55, colors.white), ("PADDING", (0, 0), (-1, -1), 5)]
     for index, (label, _) in enumerate(rows):
-        commands.append(("BACKGROUND", (index, 0), (index, 0), NAVY if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
+        commands.append(("BACKGROUND", (index, 0), (index, 0), colors.HexColor("#dce8f5") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
+        if label == "Grand Total":
+            commands.append(("TEXTCOLOR", (index, 0), (index, 0), NAVY))
     table.setStyle(TableStyle(commands))
     return table
 
@@ -365,11 +375,11 @@ def _signature_block(styles):
     service = Paragraph("<i>Committed to Service</i>", ParagraphStyle("Service", fontName="Helvetica-Oblique", fontSize=10.5, textColor=NAVY, alignment=TA_RIGHT))
     left = [
         Paragraph(f"<b>For {company['name']}</b>", styles["Signature"]),
-        Spacer(1, 17),
+        Spacer(1, 38),
         Paragraph(_safe(company["signatory"]), styles["CellBold"]),
     ]
     table = Table([[left, service]], colWidths=[95 * mm, 95 * mm])
-    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("PADDING", (0, 0), (-1, -1), 4), ("MINROWHEIGHT", (0, 0), (-1, -1), 22 * mm)]))
+    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("PADDING", (0, 0), (-1, -1), 4), ("MINROWHEIGHT", (0, 0), (-1, -1), 34 * mm)]))
     return table
 
 
