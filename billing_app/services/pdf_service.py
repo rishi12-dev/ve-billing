@@ -1,6 +1,7 @@
 from decimal import Decimal
 from datetime import datetime
 from pathlib import Path
+import re
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -15,8 +16,10 @@ from models.core import CompanySetting
 from utils.money import amount_in_words
 
 NAVY = colors.HexColor("#142446")
+TEAL = colors.HexColor("#147D83")
 RED = colors.HexColor("#9c2f24")
 LIGHT = colors.HexColor("#edf1f6")
+PALE_TEAL = colors.HexColor("#eef7f6")
 GRID = colors.HexColor("#606875")
 HEADER_IMAGE = Path(__file__).resolve().parents[1] / "static" / "images" / "vishwakarma_header.png"
 QUOTATION_DEFAULT_TERMS = """Validity: This quotation shall remain valid for 90 days from the date of issue, unless otherwise specified.
@@ -69,9 +72,12 @@ def generate_document_pdf(kind, document, output_dir):
         _party_block(kind, document, styles),
         Spacer(1, 7),
         _items_table(document, styles),
+        Spacer(1, 5),
+        _totals_table(document, styles),
+        Spacer(1, 5),
         _amount_words_block(document, styles),
         *_optional_terms(document, styles),
-        Spacer(1, 12),
+        Spacer(1, 7),
         _signature_block(styles),
         Spacer(1, 4),
         _footer_note(styles),
@@ -85,13 +91,17 @@ def _styles():
     base.add(ParagraphStyle("Brand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=25, leading=27, textColor=RED, alignment=TA_CENTER))
     base.add(ParagraphStyle("Tagline", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("SmallCenter", parent=base["Normal"], fontSize=8.5, leading=10.5, textColor=NAVY, alignment=TA_CENTER))
-    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=NAVY, alignment=TA_CENTER))
-    base.add(ParagraphStyle("Cell", parent=base["Normal"], fontSize=8.6, leading=10.6))
+    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=colors.white, alignment=TA_CENTER))
+    base.add(ParagraphStyle("Cell", parent=base["Normal"], fontSize=9.1, leading=11.2))
     base.add(ParagraphStyle("CellBold", parent=base["Cell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("CellHeaderCenter", parent=base["CellBold"], alignment=TA_CENTER))
-    base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.2, leading=9.4))
+    base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.7, leading=10.4))
     base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
-    base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.2, leading=10.4))
+    base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
+    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#64748b"), alignment=TA_CENTER))
+    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_CENTER, textColor=NAVY))
+    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=11, leading=13, alignment=TA_CENTER, textColor=colors.white))
+    base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.8, leading=11.5))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
 
@@ -143,9 +153,10 @@ def _title_block(title, styles):
     table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (0, 0), LIGHT),
-                ("BOX", (0, 0), (0, 0), 0.4, colors.HexColor("#c8ced8")),
-                ("PADDING", (0, 0), (-1, -1), 3),
+                ("BACKGROUND", (0, 0), (0, 0), NAVY),
+                ("BOX", (0, 0), (-1, -1), 0.4, NAVY),
+                ("BACKGROUND", (0, 1), (0, 1), PALE_TEAL),
+                ("PADDING", (0, 0), (-1, -1), 4),
             ]
         )
     )
@@ -157,7 +168,7 @@ def _party_block(kind, document, styles):
     date_value = getattr(document, "invoice_date", None) or getattr(document, "date", "")
     doc_number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "")
     company_name = (customer.company_name or "").strip()
-    left = [Paragraph("<b>Bill To</b>", styles["PartyCellBold"])]
+    left = [Paragraph("BILL TO", styles["PartyLabel"])]
     if company_name:
         left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCellBold"]))
         if customer.customer_name and customer.customer_name.strip().lower() != company_name.lower():
@@ -179,19 +190,21 @@ def _party_block(kind, document, styles):
         left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCell"]))
     label = "Invoice No." if kind == "Invoice" else "Quotation No."
     right_rows = [
-        [label, ":", _safe(doc_number)],
-        ["Reference No.", ":", _safe(getattr(document, "reference_number", "") or "-")],
-        ["Date", ":", date_value.strftime("%d-%m-%Y") if hasattr(date_value, "strftime") else date_value],
-        ["Place of Supply", ":", _safe(customer.state or "Tamil Nadu")],
+        [label, _safe(doc_number)],
+        ["Reference", _safe(getattr(document, "reference_number", "") or "-")],
+        ["Date", date_value.strftime("%d %b %Y") if hasattr(date_value, "strftime") else _safe(date_value)],
+        ["Place of Supply", _safe(customer.state or "Tamil Nadu")],
     ]
-    right = Table(right_rows, colWidths=[29 * mm, 3 * mm, 45 * mm])
-    right.setStyle(TableStyle([("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.2), ("LEADING", (0, 0), (-1, -1), 9.4), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
+    right = Table([[Paragraph(_safe(k), styles["PartyLabel"]), Paragraph(_safe(v), styles["PartyCellBold"])] for k, v in right_rows], colWidths=[30 * mm, 46 * mm])
+    right.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
     table = Table([[left, right]], colWidths=[105 * mm, 85 * mm])
     table.setStyle(
         TableStyle(
             [
-                ("BOX", (0, 0), (-1, -1), 0.8, GRID),
-                ("LINEBEFORE", (1, 0), (1, 0), 0.8, GRID),
+                ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+                ("LINEBEFORE", (1, 0), (1, 0), 0.6, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (0, 0), PALE_TEAL),
+                ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#f8fafc")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("PADDING", (0, 0), (-1, -1), 4),
             ]
@@ -241,16 +254,11 @@ def _items_table(document, styles):
             "amount": pdf_money(item.total if item.total is not None else taxable),
         }
         rows.append([value_map[key] for key, _ in columns])
-    summary_rows = _tax_rows(document, subtotal, is_labour_bill, columns)
-    rows.extend(summary_rows)
     table_width = 190 * mm
     weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "work_period": 0.21, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
     total_weight = sum(weights[key] for key, _ in columns)
     col_widths = [table_width * weights[key] / total_weight for key, _ in columns]
     table = Table(rows, colWidths=col_widths, repeatRows=1)
-    label_index = len(columns) - 2
-    last_row = len(rows) - 1
-    summary_row_start = len(rows) - len(summary_rows)
     table_styles = [
         ("GRID", (0, 0), (-1, -1), 0.55, GRID),
         ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
@@ -258,35 +266,19 @@ def _items_table(document, styles):
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("ALIGN", (1, 0), (1, -1), "LEFT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("PADDING", (0, 0), (-1, -1), 5),
-        ("BACKGROUND", (label_index, summary_row_start), (-1, -1), LIGHT),
-        ("ALIGN", (label_index, summary_row_start), (-1, -1), "RIGHT"),
-        ("FONTNAME", (label_index, summary_row_start), (-1, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (label_index, last_row), (-1, last_row), 10),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("PADDING", (0, 0), (-1, -1), 6),
     ]
-    if label_index > 0:
-        table_styles.append(("SPAN", (0, summary_row_start), (label_index - 1, summary_row_start),))
-        for row_index in range(summary_row_start + 1, len(rows)):
-            table_styles.append(("SPAN", (0, row_index), (label_index - 1, row_index)))
     table.setStyle(TableStyle(table_styles))
     return table
 
 
-def _tax_rows(document, subtotal, is_labour_bill=False, columns=None):
-    columns = columns or [("label", "Label"), ("amount", "Amount")]
-
-    def summary(label, value):
-        row = [""] * len(columns)
-        row[-2] = label
-        row[-1] = value
-        return row
-
+def _tax_rows(document, subtotal, is_labour_bill=False):
+    rows = [("Sub Total", pdf_money(subtotal))]
     if is_labour_bill:
-        rows = [summary("Sub Total", pdf_money(subtotal))]
         if Decimal(str(getattr(document, "round_off", 0) or 0)) != 0:
-            rows.append(summary("Round Off", pdf_tax_money(document.round_off)))
-        rows.append(summary("Grand Total", pdf_money(document.grand_total)))
+            rows.append(("Round Off", pdf_tax_money(document.round_off)))
+        rows.append(("Grand Total", pdf_money(document.grand_total)))
         return rows
     cgst = sum((Decimal(str(item.cgst or 0)) for item in document.items), Decimal("0.00"))
     sgst = sum((Decimal(str(item.sgst or 0)) for item in document.items), Decimal("0.00"))
@@ -296,20 +288,38 @@ def _tax_rows(document, subtotal, is_labour_bill=False, columns=None):
     grand = document.grand_total
     round_off = Decimal(str(getattr(document, "round_off", 0) or 0))
     if igst:
-        rows = [
-            summary("Sub Total", pdf_money(subtotal)),
-            summary(f"IGST {rate_label}", pdf_tax_money(igst)),
-        ]
+        rows.append((f"IGST {rate_label}".strip(), pdf_tax_money(igst)))
     else:
-        rows = [
-            summary("Sub Total", pdf_money(subtotal)),
-            summary(f"CGST {rate_label}", pdf_tax_money(cgst)),
-            summary(f"SGST {rate_label}", pdf_tax_money(sgst)),
-        ]
+        rows.extend([(f"CGST {rate_label}".strip(), pdf_tax_money(cgst)), (f"SGST {rate_label}".strip(), pdf_tax_money(sgst))])
     if round_off != 0:
-        rows.append(summary("Round Off", pdf_tax_money(round_off)))
-    rows.append(summary("Grand Total", pdf_money(grand)))
+        rows.append(("Round Off", pdf_tax_money(round_off)))
+    rows.append(("Grand Total", pdf_money(grand)))
     return rows
+
+
+def _totals_table(document, styles):
+    subtotal = Decimal("0.00")
+    for item in document.items:
+        taxable = Decimal(str(item.taxable_amount or 0))
+        if not taxable:
+            taxable = max(Decimal("0.00"), Decimal(str(item.quantity or 0)) * Decimal(str(item.rate or 0)) - Decimal(str(getattr(item, "discount", 0) or 0)))
+        subtotal += taxable
+    is_labour_bill = getattr(document, "bill_type", "gst") == "labour"
+    rows = _tax_rows(document, subtotal, is_labour_bill)
+    cells = []
+    for label, value in rows:
+        grand = label == "Grand Total"
+        cells.append([
+            Paragraph(_safe(label).upper(), styles["TotalLabel"]),
+            Paragraph(_safe(value), styles["GrandValue"] if grand else styles["TotalValue"]),
+        ])
+    widths = [190 * mm / len(cells)] * len(cells)
+    table = Table([cells], colWidths=widths, hAlign="LEFT")
+    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.55, colors.white), ("PADDING", (0, 0), (-1, -1), 5)]
+    for index, (label, _) in enumerate(rows):
+        commands.append(("BACKGROUND", (index, 0), (index, 0), NAVY if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
+    table.setStyle(TableStyle(commands))
+    return table
 
 
 def _amount_words_block(document, styles):
@@ -329,7 +339,8 @@ def _terms_block(document, styles):
     terms = [line.strip() for line in terms_source.splitlines() if line.strip()]
     terms_rows = [[Paragraph("<b>Terms & Conditions :</b>", styles["CellBold"])]]
     for index, term in enumerate(terms, start=1):
-        terms_rows.append([Paragraph(f"{index}. &nbsp; {term}", styles["Terms"])])
+        clean_term = re.sub(r"^\s*\d+[.)]\s*", "", term)
+        terms_rows.append([Paragraph(f"{index}. &nbsp; {_safe(clean_term)}", styles["Terms"])])
     terms_table = Table(terms_rows, colWidths=[190 * mm])
     terms_table.setStyle(
         TableStyle(
@@ -354,12 +365,11 @@ def _signature_block(styles):
     service = Paragraph("<i>Committed to Service</i>", ParagraphStyle("Service", fontName="Helvetica-Oblique", fontSize=10.5, textColor=NAVY, alignment=TA_RIGHT))
     left = [
         Paragraph(f"<b>For {company['name']}</b>", styles["Signature"]),
-        Spacer(1, 42),
-        Paragraph(company["signatory"], styles["CellBold"]),
-        Paragraph("Authorized Signatory", styles["Cell"]),
+        Spacer(1, 17),
+        Paragraph(_safe(company["signatory"]), styles["CellBold"]),
     ]
     table = Table([[left, service]], colWidths=[95 * mm, 95 * mm])
-    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("PADDING", (0, 0), (-1, -1), 6), ("MINROWHEIGHT", (0, 0), (-1, -1), 34 * mm)]))
+    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"), ("PADDING", (0, 0), (-1, -1), 4), ("MINROWHEIGHT", (0, 0), (-1, -1), 22 * mm)]))
     return table
 
 
