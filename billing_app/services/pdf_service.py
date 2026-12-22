@@ -118,9 +118,9 @@ def _styles():
     base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.7, leading=10.4))
     base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
-    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#64748b"), alignment=TA_RIGHT))
-    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=NAVY))
-    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=NAVY))
+    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#d8e3f0"), alignment=TA_RIGHT))
+    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=colors.white))
+    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=colors.white))
     base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.8, leading=11.5))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
@@ -361,11 +361,12 @@ def _totals_table(document, styles):
     label_keys = columns[columns.index("rate"):-1]
     label_width = 190 * mm * sum(weights[key] for key in label_keys) / all_weight
     table = Table(rows_data, colWidths=[label_width, amount_width], hAlign="RIGHT")
-    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#d8e1eb")), ("PADDING", (0, 0), (-1, -1), 4)]
+    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.65, colors.HexColor("#526987")), ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#344a6b")), ("PADDING", (0, 0), (-1, -1), 4)]
     for index, (label, _) in enumerate(rows):
-        commands.append(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#e4edf7") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
+        shade = colors.HexColor("#101d37") if label == "Grand Total" else NAVY if index % 2 == 0 else colors.HexColor("#203454")
+        commands.append(("BACKGROUND", (0, index), (-1, index), shade))
         if label == "Grand Total":
-            commands.append(("LINEABOVE", (0, index), (-1, index), 0.75, colors.HexColor("#9fb3ca")))
+            commands.append(("LINEABOVE", (0, index), (-1, index), 0.8, TEAL))
     table.setStyle(TableStyle(commands))
     return table
 

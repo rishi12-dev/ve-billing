@@ -174,6 +174,7 @@ class GSTRecord(TimestampMixin, db.Model):
 
 class InvoiceNumberSetting(TimestampMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
+    bill_type = db.Column(db.String(20), default="gst", nullable=False)
     prefix = db.Column(db.String(80), nullable=False)
     next_number = db.Column(db.Integer, default=1, nullable=False)
     padding = db.Column(db.Integer, default=3, nullable=False)

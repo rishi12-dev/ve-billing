@@ -1,14 +1,18 @@
+from datetime import date
+
 from flask_login import current_user
 
 from models import db
 from models.core import Invoice, InvoiceNumberHistory, InvoiceNumberSetting
 
 
-def generate_invoice_number():
+def generate_invoice_number(bill_type="gst"):
     # Serialize number reservations across devices/workers sharing PostgreSQL.
-    setting = InvoiceNumberSetting.query.with_for_update().first()
+    bill_type = "labour" if bill_type == "labour" else "gst"
+    setting = InvoiceNumberSetting.query.filter_by(bill_type=bill_type).with_for_update().first()
     if not setting:
-        setting = InvoiceNumberSetting(prefix="INV/", next_number=1, padding=3)
+        prefix = f"VE/LAB/{date.today().year}/" if bill_type == "labour" else f"VE/INV/{date.today().year}/"
+        setting = InvoiceNumberSetting(bill_type=bill_type, prefix=prefix, next_number=1, padding=3)
         db.session.add(setting)
         db.session.flush()
     while True:
@@ -25,11 +29,13 @@ def generate_invoice_number():
             return number
 
 
-def peek_next_invoice_number():
+def peek_next_invoice_number(bill_type="gst"):
     """Return the next available number without reserving it."""
-    setting = InvoiceNumberSetting.query.first()
+    bill_type = "labour" if bill_type == "labour" else "gst"
+    setting = InvoiceNumberSetting.query.filter_by(bill_type=bill_type).first()
     if not setting:
-        prefix, next_number, padding = "INV/", 1, 3
+        prefix = f"VE/LAB/{date.today().year}/" if bill_type == "labour" else f"VE/INV/{date.today().year}/"
+        next_number, padding = 1, 3
     else:
         prefix, next_number, padding = setting.prefix, setting.next_number, setting.padding
 

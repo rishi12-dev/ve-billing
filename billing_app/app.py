@@ -1,3 +1,5 @@
+from datetime import date
+
 from flask import Flask, redirect, url_for
 from flask_login import LoginManager, current_user
 from flask_wtf.csrf import CSRFProtect
@@ -71,8 +73,10 @@ def seed_defaults():
                 active=True,
             )
         )
-    if not InvoiceNumberSetting.query.first():
-        db.session.add(InvoiceNumberSetting(prefix="VE/INV/2026/", next_number=1, padding=3))
+    if not InvoiceNumberSetting.query.filter_by(bill_type="gst").first():
+        db.session.add(InvoiceNumberSetting(bill_type="gst", prefix=f"VE/INV/{date.today().year}/", next_number=1, padding=3))
+    if not InvoiceNumberSetting.query.filter_by(bill_type="labour").first():
+        db.session.add(InvoiceNumberSetting(bill_type="labour", prefix=f"VE/LAB/{date.today().year}/", next_number=1, padding=3))
     if not CompanySetting.query.first():
         db.session.add(
             CompanySetting(
@@ -99,6 +103,15 @@ def ensure_schema_compatibility():
     try:
         inspector = inspect(db.engine)
         tables = set(inspector.get_table_names())
+        if "invoice_number_setting" in tables:
+            columns = {column["name"] for column in inspector.get_columns("invoice_number_setting")}
+            if "bill_type" not in columns:
+                try:
+                    db.session.execute(text("ALTER TABLE invoice_number_setting ADD COLUMN bill_type VARCHAR(20) NOT NULL DEFAULT 'gst'"))
+                    db.session.commit()
+                except Exception as exc:
+                    db.session.rollback()
+                    print("invoice_number_setting.bill_type alter note:", exc)
         if "user" in tables or "User" in tables:
             user_tbl = "user" if "user" in tables else "User"
             columns = {column["name"] for column in inspector.get_columns(user_tbl)}
