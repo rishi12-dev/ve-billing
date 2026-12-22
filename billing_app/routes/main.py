@@ -531,8 +531,9 @@ def new_invoice():
         # Keep the number the user submitted if validation or saving failed.
         number = request.form.get("invoice_number", "").strip() or generate_invoice_number()
     else:
-        number = generate_invoice_number()
-        db.session.commit()
+        # Opening the form only previews the next available number. Reserve it
+        # in history when the invoice is actually submitted and saved.
+        number = peek_next_invoice_number()
     action = url_for("main.new_invoice", type="labour") if bill_type == "labour" else url_for("main.new_invoice")
     return render_template("document_form.html", kind="Invoice", customers=customers, action=action, number=number, document=None, item=None, mode="new", bill_type=bill_type)
 

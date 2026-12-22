@@ -455,6 +455,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (fields.id) fields.id.value = "";
         return;
       }
+      // Company name can be used as a search alias, while the saved customer
+      // name remains the canonical value submitted with the document.
+      if (selected.dataset.customerName) customerPicker.value = selected.dataset.customerName;
       if (fields.id) fields.id.value = selected.dataset.id || "";
       if (fields.company) fields.company.value = selected.dataset.company || "";
       if (fields.ship) fields.ship.value = selected.dataset.ship || "";

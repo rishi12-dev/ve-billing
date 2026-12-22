@@ -9,6 +9,7 @@ from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -264,8 +265,12 @@ def _items_table(document, styles):
         rows.append([value_map[key] for key, _ in columns])
     table_width = 190 * mm
     weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "work_period": 0.21, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
-    total_weight = sum(weights[key] for key, _ in columns)
-    col_widths = [table_width * weights[key] / total_weight for key, _ in columns]
+    active_keys = [key for key, _ in columns]
+    other_weight = sum(weights[key] for key in active_keys if key != "description")
+    longest_description = max((stringWidth(str(item.description or ""), "Helvetica", 9.1) / mm for item in items), default=45)
+    description_width = min(76, max(45, longest_description + 5)) * mm
+    remaining_width = table_width - description_width
+    col_widths = [description_width if key == "description" else remaining_width * weights[key] / other_weight for key in active_keys]
     table = Table(rows, colWidths=col_widths, repeatRows=1)
     table_styles = [
         ("GRID", (0, 0), (-1, -1), 0.55, GRID),
@@ -321,8 +326,30 @@ def _totals_table(document, styles):
             Paragraph(_safe(label), styles["TotalLabel"]),
             Paragraph(_safe(value), styles["GrandValue"] if grand else styles["TotalValue"]),
         ])
-    # Keep the familiar invoice summary directly below the Amount column.
-    table = Table(rows_data, colWidths=[34 * mm, 38 * mm], hAlign="RIGHT")
+    # Put totals in the same final columns as Rate and Amount, with the figure
+    # ending exactly at the Amount column edge.
+    has_hsn = any(getattr(item, "hsn_code", "").strip() for item in document.items)
+    has_unit = any((getattr(item, "unit", "Nos") or "Nos").strip().lower() != "nos" for item in document.items)
+    has_discount = any(Decimal(str(getattr(item, "discount", 0) or 0)) != 0 for item in document.items)
+    has_labour_period = is_labour_bill and any(getattr(item, "labour_start_date", None) or getattr(item, "labour_end_date", None) for item in document.items)
+    columns = ["serial", "description"]
+    if has_labour_period:
+        columns.append("work_period")
+    elif has_hsn and not is_labour_bill:
+        columns.append("hsn")
+    columns.append("quantity")
+    if has_unit and not is_labour_bill:
+        columns.append("unit")
+    columns.append("rate")
+    if has_discount and not is_labour_bill:
+        columns.append("discount")
+    columns.append("amount")
+    weights = {"serial": 0.07, "description": 0.38, "hsn": 0.11, "work_period": 0.21, "quantity": 0.09, "unit": 0.08, "rate": 0.11, "discount": 0.10, "amount": 0.14}
+    all_weight = sum(weights[key] for key in columns)
+    amount_width = 190 * mm * weights["amount"] / all_weight
+    label_keys = columns[columns.index("rate"):-1]
+    label_width = 190 * mm * sum(weights[key] for key in label_keys) / all_weight
+    table = Table(rows_data, colWidths=[label_width, amount_width], hAlign="RIGHT")
     commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#d8e1eb")), ("PADDING", (0, 0), (-1, -1), 4)]
     for index, (label, _) in enumerate(rows):
         commands.append(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#e4edf7") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))

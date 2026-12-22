@@ -80,7 +80,10 @@
           <input class="form-control customer-picker fw-semibold" name="customer_name" list="saved_customers" placeholder="🔍 Search or type customer name..." value="{{ doc.customer.customer_name if doc else '' }}" required autocomplete="off">
           <datalist id="saved_customers">
             {% for c in customers %}
-            <option value="{{ c.customer_name }}" data-id="{{ c.id }}" data-company="{{ c.company_name }}" data-ship="{{ c.ship_name }}" data-gstin="{{ c.gstin }}" data-phone="{{ c.phone }}" data-email="{{ c.email }}" data-contact-person="{{ c.contact_person }}" data-address="{{ c.address }}"></option>
+            <option value="{{ c.customer_name }}" label="{{ c.company_name or c.customer_name }}" data-customer-name="{{ c.customer_name }}" data-id="{{ c.id }}" data-company="{{ c.company_name }}" data-ship="{{ c.ship_name }}" data-gstin="{{ c.gstin }}" data-phone="{{ c.phone }}" data-email="{{ c.email }}" data-contact-person="{{ c.contact_person }}" data-address="{{ c.address }}"></option>
+            {% if c.company_name and c.company_name|lower != c.customer_name|lower %}
+            <option value="{{ c.company_name }}" label="{{ c.customer_name }}" data-customer-name="{{ c.customer_name }}" data-id="{{ c.id }}" data-company="{{ c.company_name }}" data-ship="{{ c.ship_name }}" data-gstin="{{ c.gstin }}" data-phone="{{ c.phone }}" data-email="{{ c.email }}" data-contact-person="{{ c.contact_person }}" data-address="{{ c.address }}"></option>
+            {% endif %}
             {% endfor %}
           </datalist>
         </div>
