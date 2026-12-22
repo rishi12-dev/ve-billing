@@ -88,6 +88,9 @@ def _styles():
     base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("Cell", parent=base["Normal"], fontSize=8.6, leading=10.6))
     base.add(ParagraphStyle("CellBold", parent=base["Cell"], fontName="Helvetica-Bold"))
+    base.add(ParagraphStyle("CellHeaderCenter", parent=base["CellBold"], alignment=TA_CENTER))
+    base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.2, leading=9.4))
+    base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.2, leading=10.4))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
@@ -154,26 +157,26 @@ def _party_block(kind, document, styles):
     date_value = getattr(document, "invoice_date", None) or getattr(document, "date", "")
     doc_number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "")
     company_name = (customer.company_name or "").strip()
-    left = [Paragraph("<b>Bill To</b>", styles["CellBold"])]
+    left = [Paragraph("<b>Bill To</b>", styles["PartyCellBold"])]
     if company_name:
-        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["CellBold"]))
+        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCellBold"]))
         if customer.customer_name and customer.customer_name.strip().lower() != company_name.lower():
-            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["Cell"]))
+            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["PartyCell"]))
     else:
-        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["CellBold"]))
+        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["PartyCellBold"]))
     address = _address(customer)
     if address:
-        left.append(Paragraph(address, styles["Cell"]))
+        left.append(Paragraph(address, styles["PartyCell"]))
     if customer.gstin:
-        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["Cell"]))
+        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["PartyCell"]))
     if customer.contact_person:
-        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["Cell"]))
+        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["PartyCell"]))
     if customer.phone:
-        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["Cell"]))
+        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["PartyCell"]))
     if customer.email:
-        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["Cell"]))
+        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["PartyCell"]))
     if getattr(document, "subject", ""):
-        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["Cell"]))
+        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCell"]))
     label = "Invoice No." if kind == "Invoice" else "Quotation No."
     right_rows = [
         [label, ":", _safe(doc_number)],
@@ -182,7 +185,7 @@ def _party_block(kind, document, styles):
         ["Place of Supply", ":", _safe(customer.state or "Tamil Nadu")],
     ]
     right = Table(right_rows, colWidths=[29 * mm, 3 * mm, 45 * mm])
-    right.setStyle(TableStyle([("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.5), ("LEADING", (0, 0), (-1, -1), 10), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    right.setStyle(TableStyle([("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8.2), ("LEADING", (0, 0), (-1, -1), 9.4), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1)]))
     table = Table([[left, right]], colWidths=[105 * mm, 85 * mm])
     table.setStyle(
         TableStyle(
@@ -190,7 +193,7 @@ def _party_block(kind, document, styles):
                 ("BOX", (0, 0), (-1, -1), 0.8, GRID),
                 ("LINEBEFORE", (1, 0), (1, 0), 0.8, GRID),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("PADDING", (0, 0), (-1, -1), 7),
+                ("PADDING", (0, 0), (-1, -1), 4),
             ]
         )
     )
@@ -215,8 +218,11 @@ def _items_table(document, styles):
     columns.append(("rate", "Rate/Day" if is_labour_bill else "Rate"))
     if has_discount and not is_labour_bill:
         columns.append(("discount", "Discount"))
-    columns.append(("amount", "Line Total"))
-    rows = [[Paragraph(f"<b>{heading}</b>", styles["CellBold"]) for _, heading in columns]]
+    columns.append(("amount", "Amount"))
+    rows = [[
+        Paragraph(f"<b>{heading}</b>", styles["CellBold"] if key == "description" else styles["CellHeaderCenter"])
+        for key, heading in columns
+    ]]
     subtotal = Decimal("0.00")
     for index, item in enumerate(items, start=1):
         taxable = Decimal(str(item.taxable_amount or 0))
@@ -249,13 +255,13 @@ def _items_table(document, styles):
         ("GRID", (0, 0), (-1, -1), 0.55, GRID),
         ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("ALIGN", (0, 0), (0, -1), "CENTER"),
-        ("ALIGN", (1, 1), (1, -1), "LEFT"),
-        ("ALIGN", (2, 1), (-1, -1), "RIGHT"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("ALIGN", (1, 0), (1, -1), "LEFT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("FONTSIZE", (0, 0), (-1, -1), 8.5),
         ("PADDING", (0, 0), (-1, -1), 5),
         ("BACKGROUND", (label_index, summary_row_start), (-1, -1), LIGHT),
+        ("ALIGN", (label_index, summary_row_start), (-1, -1), "RIGHT"),
         ("FONTNAME", (label_index, summary_row_start), (-1, -1), "Helvetica-Bold"),
         ("FONTSIZE", (label_index, last_row), (-1, last_row), 10),
     ]
