@@ -118,12 +118,9 @@ def _styles():
     base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.7, leading=10.4))
     base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
-    base.add(ParagraphStyle("PartyCenter", parent=base["PartyCell"], alignment=TA_CENTER))
-    base.add(ParagraphStyle("PartyCenterBold", parent=base["PartyCenter"], fontName="Helvetica-Bold"))
-    base.add(ParagraphStyle("PartyCenterLabel", parent=base["PartyLabel"], alignment=TA_CENTER))
-    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#d8e3f0"), alignment=TA_RIGHT))
-    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=colors.white))
-    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=colors.white))
+    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#526987"), alignment=TA_RIGHT))
+    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=NAVY))
+    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=NAVY))
     base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.8, leading=11.5))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
@@ -191,26 +188,26 @@ def _party_block(kind, document, styles):
     date_value = getattr(document, "invoice_date", None) or getattr(document, "date", "")
     doc_number = getattr(document, "invoice_number", None) or getattr(document, "quotation_number", "")
     company_name = (customer.company_name or "").strip()
-    left = [Paragraph("BILL TO", styles["PartyCenterLabel"])]
+    left = [Paragraph("BILL TO", styles["PartyLabel"])]
     if company_name:
-        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCenterBold"]))
+        left.append(Paragraph(f"<b>{_safe(company_name)}</b>", styles["PartyCellBold"]))
         if customer.customer_name and customer.customer_name.strip().lower() != company_name.lower():
-            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["PartyCenter"]))
+            left.append(Paragraph(f"Attn: {_safe(customer.customer_name)}", styles["PartyCell"]))
     else:
-        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["PartyCenterBold"]))
+        left.append(Paragraph(f"<b>{_safe(customer.customer_name)}</b>", styles["PartyCellBold"]))
     address = _address(customer)
     if address:
-        left.append(Paragraph(address, styles["PartyCenter"]))
+        left.append(Paragraph(address, styles["PartyCell"]))
     if customer.gstin:
-        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["PartyCenter"]))
+        left.append(Paragraph(f"GSTIN: {_safe(customer.gstin)}", styles["PartyCell"]))
     if customer.contact_person:
-        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["PartyCenter"]))
+        left.append(Paragraph(f"Contact: {_safe(customer.contact_person)}", styles["PartyCell"]))
     if customer.phone:
-        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["PartyCenter"]))
+        left.append(Paragraph(f"Phone: {_safe(customer.phone)}", styles["PartyCell"]))
     if customer.email:
-        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["PartyCenter"]))
+        left.append(Paragraph(f"Email: {_safe(customer.email)}", styles["PartyCell"]))
     if getattr(document, "subject", ""):
-        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCenter"]))
+        left.append(Paragraph(f"<b>Subject:</b> {_safe(document.subject)}", styles["PartyCell"]))
     label = "Invoice No." if kind == "Invoice" else "Quotation No."
     right_rows = [
         [label, _safe(doc_number)],
@@ -303,8 +300,7 @@ def _items_table(document, styles):
 def _tax_rows(document, subtotal, is_labour_bill=False):
     rows = [("Sub Total", pdf_money(subtotal))]
     if is_labour_bill:
-        if Decimal(str(getattr(document, "round_off", 0) or 0)) != 0:
-            rows.append(("Round Off", pdf_tax_money(document.round_off)))
+        rows.append(("Round Off", pdf_tax_money(getattr(document, "round_off", 0) or 0)))
         rows.append(("Grand Total", pdf_money(document.grand_total)))
         return rows
     cgst = sum((Decimal(str(item.cgst or 0)) for item in document.items), Decimal("0.00"))
@@ -318,8 +314,7 @@ def _tax_rows(document, subtotal, is_labour_bill=False):
         rows.append((f"IGST {rate_label}".strip(), pdf_tax_money(igst)))
     else:
         rows.extend([(f"CGST {rate_label}".strip(), pdf_tax_money(cgst)), (f"SGST {rate_label}".strip(), pdf_tax_money(sgst))])
-    if round_off != 0:
-        rows.append(("Round Off", pdf_tax_money(round_off)))
+    rows.append(("Round Off", pdf_tax_money(round_off)))
     rows.append(("Grand Total", pdf_money(grand)))
     return rows
 
@@ -364,12 +359,12 @@ def _totals_table(document, styles):
     label_keys = columns[columns.index("rate"):-1]
     label_width = 190 * mm * sum(weights[key] for key in label_keys) / all_weight
     table = Table(rows_data, colWidths=[label_width, amount_width], hAlign="RIGHT")
-    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.65, colors.HexColor("#526987")), ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#344a6b")), ("PADDING", (0, 0), (-1, -1), 4)]
+    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#d8e1eb")), ("PADDING", (0, 0), (-1, -1), 4)]
     for index, (label, _) in enumerate(rows):
-        shade = colors.HexColor("#101d37") if label == "Grand Total" else NAVY if index % 2 == 0 else colors.HexColor("#203454")
+        shade = colors.HexColor("#e4edf7") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT
         commands.append(("BACKGROUND", (0, index), (-1, index), shade))
         if label == "Grand Total":
-            commands.append(("LINEABOVE", (0, index), (-1, index), 0.8, TEAL))
+            commands.append(("LINEABOVE", (0, index), (-1, index), 0.75, colors.HexColor("#9fb3ca")))
     table.setStyle(TableStyle(commands))
     return table
 
