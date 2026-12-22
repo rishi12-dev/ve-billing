@@ -23,6 +23,7 @@ LIGHT = colors.HexColor("#edf1f6")
 PALE_TEAL = colors.HexColor("#eef7f6")
 GRID = colors.HexColor("#606875")
 HEADER_IMAGE = Path(__file__).resolve().parents[1] / "static" / "images" / "vishwakarma_header.png"
+WATERMARK_IMAGE = Path(__file__).resolve().parents[1] / "static" / "images" / "vishwakarma_watermark.png"
 QUOTATION_DEFAULT_TERMS = """Validity: This quotation shall remain valid for 90 days from the date of issue, unless otherwise specified.
 Payment: Payment shall be made as per the agreed terms and conditions of the Purchase Order / Work Order.
 Scope of Work: Any work or service outside the approved scope shall be undertaken only with prior approval and shall be charged separately, wherever applicable.
@@ -89,6 +90,16 @@ def generate_document_pdf(kind, document, output_dir):
 
 def _draw_page_border(canvas, doc):
     canvas.saveState()
+    if WATERMARK_IMAGE.exists():
+        mark_size = 68 * mm
+        canvas.drawImage(
+            str(WATERMARK_IMAGE),
+            (A4[0] - mark_size) / 2,
+            (A4[1] - mark_size) / 2,
+            width=mark_size,
+            height=mark_size,
+            mask="auto",
+        )
     canvas.setStrokeColor(colors.HexColor("#cbd8e5"))
     canvas.setLineWidth(0.65)
     canvas.roundRect(5 * mm, 5 * mm, A4[0] - 10 * mm, A4[1] - 10 * mm, 2 * mm, stroke=1, fill=0)
