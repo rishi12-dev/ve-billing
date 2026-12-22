@@ -99,16 +99,16 @@ def _styles():
     base.add(ParagraphStyle("Brand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=25, leading=27, textColor=RED, alignment=TA_CENTER))
     base.add(ParagraphStyle("Tagline", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("SmallCenter", parent=base["Normal"], fontSize=8.5, leading=10.5, textColor=NAVY, alignment=TA_CENTER))
-    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=17, leading=20, textColor=NAVY, alignment=TA_CENTER))
+    base.add(ParagraphStyle("TitleBand", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=14, leading=16, textColor=NAVY, alignment=TA_CENTER))
     base.add(ParagraphStyle("Cell", parent=base["Normal"], fontSize=9.1, leading=11.2))
     base.add(ParagraphStyle("CellBold", parent=base["Cell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("CellHeaderCenter", parent=base["CellBold"], alignment=TA_CENTER))
     base.add(ParagraphStyle("PartyCell", parent=base["Cell"], fontSize=8.7, leading=10.4))
     base.add(ParagraphStyle("PartyCellBold", parent=base["PartyCell"], fontName="Helvetica-Bold"))
     base.add(ParagraphStyle("PartyLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7, leading=8, textColor=TEAL))
-    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#64748b"), alignment=TA_CENTER))
-    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_CENTER, textColor=NAVY))
-    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=11, leading=13, alignment=TA_CENTER, textColor=NAVY))
+    base.add(ParagraphStyle("TotalLabel", parent=base["PartyCell"], fontName="Helvetica-Bold", fontSize=7.2, leading=9, textColor=colors.HexColor("#64748b"), alignment=TA_RIGHT))
+    base.add(ParagraphStyle("TotalValue", parent=base["CellBold"], fontSize=9, leading=11, alignment=TA_RIGHT, textColor=NAVY))
+    base.add(ParagraphStyle("GrandValue", parent=base["CellBold"], fontSize=10, leading=12, alignment=TA_RIGHT, textColor=NAVY))
     base.add(ParagraphStyle("Terms", parent=base["Normal"], fontSize=8.8, leading=11.5))
     base.add(ParagraphStyle("Signature", parent=base["Normal"], fontName="Helvetica-Bold", fontSize=10.5, leading=12, textColor=NAVY))
     return base
@@ -157,14 +157,14 @@ def _title_block(title, styles):
     data = [[Paragraph(title, styles["TitleBand"])]]
     if title == "TAX INVOICE":
         data.append([Paragraph("(ORIGINAL FOR RECIPIENT)", styles["SmallCenter"])])
-    table = Table(data, colWidths=[88 * mm], hAlign="CENTER")
+    table = Table(data, colWidths=[68 * mm], hAlign="CENTER")
     table.setStyle(
         TableStyle(
             [
                 ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#e4edf7")),
                 ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#c4d2e2")),
                 ("BACKGROUND", (0, 1), (0, 1), PALE_TEAL),
-                ("PADDING", (0, 0), (-1, -1), 4),
+                ("PADDING", (0, 0), (-1, -1), 3),
             ]
         )
     )
@@ -314,20 +314,20 @@ def _totals_table(document, styles):
         subtotal += taxable
     is_labour_bill = getattr(document, "bill_type", "gst") == "labour"
     rows = _tax_rows(document, subtotal, is_labour_bill)
-    cells = []
+    rows_data = []
     for label, value in rows:
         grand = label == "Grand Total"
-        cells.append([
-            Paragraph(_safe(label).upper(), styles["TotalLabel"]),
+        rows_data.append([
+            Paragraph(_safe(label), styles["TotalLabel"]),
             Paragraph(_safe(value), styles["GrandValue"] if grand else styles["TotalValue"]),
         ])
-    widths = [190 * mm / len(cells)] * len(cells)
-    table = Table([cells], colWidths=widths, hAlign="LEFT")
-    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.55, colors.white), ("PADDING", (0, 0), (-1, -1), 5)]
+    # Keep the familiar invoice summary directly below the Amount column.
+    table = Table(rows_data, colWidths=[34 * mm, 38 * mm], hAlign="RIGHT")
+    commands = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#d8e1eb")), ("PADDING", (0, 0), (-1, -1), 4)]
     for index, (label, _) in enumerate(rows):
-        commands.append(("BACKGROUND", (index, 0), (index, 0), colors.HexColor("#dce8f5") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
+        commands.append(("BACKGROUND", (0, index), (-1, index), colors.HexColor("#e4edf7") if label == "Grand Total" else PALE_TEAL if index % 2 == 0 else LIGHT))
         if label == "Grand Total":
-            commands.append(("TEXTCOLOR", (index, 0), (index, 0), NAVY))
+            commands.append(("LINEABOVE", (0, index), (-1, index), 0.75, colors.HexColor("#9fb3ca")))
     table.setStyle(TableStyle(commands))
     return table
 
